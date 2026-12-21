@@ -198,6 +198,7 @@ const keys = {};
 
 document.addEventListener("keydown", (e) => {
   keys[e.code.toLowerCase().replace("key", "")] = true;
+  activeMovement = "keyboard";
 });
 
 document.addEventListener("keyup", (e) => {
@@ -242,28 +243,75 @@ function checkCollisions(x, y, radius) {
 }
 
 const motionBlurFrames = [];
-const motionBlurCount = 20; // how many frames
+const motionBlurCount = 35; // how many frames
+
+let mouse = 0; // 0 degrees
+let mouseX = 0;
+let mouseY = 0;
+
+function degToRad(deg) {
+  return deg * (Math.PI / 180);
+}
+
+function radToDeg(rad) {
+  return (rad * 180) / Math.PI;
+}
+
+let activeMovement = "keyboard";
+
+document.addEventListener("mousemove", (e) => {
+  activeMovement = "mouse";
+  // actually wrote this myself, used AI to fact check it & for the scaling math
+  const rect = canvas.getBoundingClientRect();
+  mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+  mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
+});
 
 function move() {
   const oldx = p.x;
   const oldy = p.y;
-  const moves = [
-    { key: () => keys.w, move: { x: 0, y: -1 } },
-    { key: () => keys.s, move: { x: 0, y: 1 } },
-    { key: () => keys.a, move: { x: -1, y: 0 } },
-    { key: () => keys.d, move: { x: 1, y: 0 } },
-  ];
-  for (const set of moves) {
-    if (set.key()) {
-      const stepSize = 0.02;
-      for (let m = 0; m < speed; m += stepSize) {
-        if (!checkCollisions(p.x + stepSize * set.move.x, p.y + stepSize * set.move.y, 0.5)) {
-          p.x += stepSize * set.move.x;
-          p.y += stepSize * set.move.y;
+  if (activeMovement === "keyboard" && false) {
+    // deactivated because mouse is just better in this case
+    const moves = [
+      { key: () => keys.w, move: { x: 0, y: -1 } },
+      { key: () => keys.s, move: { x: 0, y: 1 } },
+      { key: () => keys.a, move: { x: -1, y: 0 } },
+      { key: () => keys.d, move: { x: 1, y: 0 } },
+    ];
+    for (const set of moves) {
+      if (set.key()) {
+        const stepSize = 0.02;
+        for (let m = 0; m < speed; m += stepSize) {
+          if (!checkCollisions(p.x + stepSize * set.move.x, p.y + stepSize * set.move.y, 0.5)) {
+            p.x += stepSize * set.move.x;
+            p.y += stepSize * set.move.y;
+          }
         }
       }
     }
+  } else if (activeMovement === "mouse") {
+    const [px, py] = worldToScreen(p.x, p.y);
+    const dx = mouseX - px;
+    const dy = mouseY - py;
+
+    // ai for this syntax
+    mouse = radToDeg(Math.atan2(dy, dx));
+
+    // used ai to check cos vs sin
+    const mx = Math.cos(degToRad(mouse));
+    const my = Math.sin(degToRad(mouse));
+
+    const stepSize = 0.02;
+    for (let m = 0; m < speed; m += stepSize) {
+      if (!checkCollisions(p.x + stepSize * mx, p.y, 0.5)) {
+        p.x += stepSize * mx;
+      }
+      if (!checkCollisions(p.x, p.y + stepSize * my, 0.5)) {
+        p.y += stepSize * my;
+      }
+    }
   }
+
   motionBlurFrames.unshift({ x: oldx, y: oldy });
   if (motionBlurFrames.length > motionBlurCount) {
     motionBlurFrames.pop();
@@ -288,7 +336,7 @@ function draw() {
   for (let i = motionBlurFrames.length - 1; i >= 0; i--) {
     const frame = motionBlurFrames[i];
     console.log(motionBlurFrames, motionBlurFrames[i], i);
-    const effect = (motionBlurFrames.length - i + 20) / (motionBlurFrames.length + 20);
+    const effect = (motionBlurFrames.length - i + motionBlurCount) / (motionBlurFrames.length + motionBlurCount);
     const [fx, fy] = worldToScreen(frame.x, frame.y);
     circle(fx, fy, (tileSize / 2) * effect, rgba(194 * effect, 16 * effect, 16 * effect, 1 * effect));
   }
