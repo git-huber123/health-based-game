@@ -194,25 +194,6 @@ function rgba(r, g, b, a) {
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
 
-function drawTile(x, y, color) {
-  const [sx, sy] = worldToScreen(x, y);
-  rect(sx, sy, tileSize, tileSize, rgb(color.r * 0.5, color.g * 0.5, color.b * 0.5));
-  rect(sx + 3, sy + 3, tileSize - 6, tileSize - 6, rgb(color.r, color.g, color.b));
-  rect(sx, sy, tileSize - 6, tileSize - 6, rgb(color.r * 1.2, color.g * 1.2, color.b * 1.2));
-}
-
-function draw() {
-  for (const row of map) {
-    for (const tile of row) {
-      drawTile(tile.x, tile.y, tile.color);
-    }
-  }
-  const [px, py] = worldToScreen(p.x, p.y);
-  circle(px, py, tileSize / 2, rgba(194, 16, 16, 0.4), 3, rgba(0, 0, 0, 0.5));
-  circle(px - tileSize / 10, py - tileSize / 10, tileSize / 2, rgba(210, 36, 36, 0.4));
-  circle(px + tileSize / 10, py + tileSize / 10, tileSize / 2, rgba(176, 2, 2, 0.4));
-}
-
 const keys = {};
 
 document.addEventListener("keydown", (e) => {
@@ -260,7 +241,12 @@ function checkCollisions(x, y, radius) {
   return false;
 }
 
+const motionBlurFrames = [];
+const motionBlurCount = 20; // how many frames
+
 function move() {
+  const oldx = p.x;
+  const oldy = p.y;
   const moves = [
     { key: () => keys.w, move: { x: 0, y: -1 } },
     { key: () => keys.s, move: { x: 0, y: 1 } },
@@ -278,6 +264,35 @@ function move() {
       }
     }
   }
+  motionBlurFrames.unshift({ x: oldx, y: oldy });
+  if (motionBlurFrames.length > motionBlurCount) {
+    motionBlurFrames.pop();
+  }
+}
+
+function drawTile(x, y, color) {
+  const [sx, sy] = worldToScreen(x, y);
+  rect(sx, sy, tileSize, tileSize, rgb(color.r * 0.5, color.g * 0.5, color.b * 0.5));
+  rect(sx + 3, sy + 3, tileSize - 6, tileSize - 6, rgb(color.r, color.g, color.b));
+  rect(sx, sy, tileSize - 6, tileSize - 6, rgb(color.r * 1.2, color.g * 1.2, color.b * 1.2));
+}
+
+function draw() {
+  for (const row of map) {
+    for (const tile of row) {
+      drawTile(tile.x, tile.y, tile.color);
+    }
+  }
+  const [px, py] = worldToScreen(p.x, p.y);
+
+  for (let i = motionBlurFrames.length - 1; i >= 0; i--) {
+    const frame = motionBlurFrames[i];
+    console.log(motionBlurFrames, motionBlurFrames[i], i);
+    const effect = (motionBlurFrames.length - i + 20) / (motionBlurFrames.length + 20);
+    const [fx, fy] = worldToScreen(frame.x, frame.y);
+    circle(fx, fy, (tileSize / 2) * effect, rgba(194 * effect, 16 * effect, 16 * effect, 1 * effect));
+  }
+  circle(px, py, tileSize / 2, rgba(194, 16, 16, 1), 3, rgba(0, 0, 0, 0.5));
 }
 
 function loop() {
@@ -285,8 +300,10 @@ function loop() {
   cameraY = Math.max(cameraHeight / 2, Math.min(colCount - cameraHeight / 2, p.y));
   realCameraX = cameraX + (realCameraX - cameraX) * 0.2;
   realCameraY = cameraY + (realCameraY - cameraY) * 0.2;
-  draw();
+
   move();
+  draw();
+
   requestAnimationFrame(loop);
 }
 
