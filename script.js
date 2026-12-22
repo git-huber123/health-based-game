@@ -25,6 +25,24 @@ function circle(x, y, radius, color = "rgb(255, 255, 255)", swidth = 0, scol = "
   ctx.stroke();
 }
 
+function text(text, x, y, lineHeight, { color = "white", fontFamily = "monospace", invert = false, c = ctx } = {}) {
+  c.save();
+  c.font = `${lineHeight}px ${fontFamily}`;
+  c.textAlign = "left";
+  c.textBaseline = "top";
+  if (invert) {
+    c.globalCompositeOperation = "difference";
+    c.fillStyle = "white";
+  } else {
+    c.fillStyle = color;
+  }
+  const lines = String(text).split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    c.fillText(lines[i], x, y + i * lineHeight);
+  }
+  c.restore();
+}
+
 function get(el) {
   return document.getElementById(el);
 }
@@ -39,14 +57,21 @@ function r(min, max) {
   return Math.random() * (max - min) + min;
 }
 
+// necessary vars
+
 const canvas = get("canvas");
 const ctx = canvas.getContext("2d");
 
 const rowCount = 100;
 const colCount = 100;
 
-canvas.width = 1280;
-canvas.height = 720;
+const res = 1; // default resolution is 1, performance-friendly is 0.5
+canvas.width = 1280 * res;
+canvas.height = 720 * res;
+const tileSize = 40 * res;
+const motionBlurCount = 35; // how many frames
+
+const speed = 0.1;
 
 const width = canvas.width;
 const height = canvas.height;
@@ -78,6 +103,52 @@ class Player {
     this.health = health;
     this.maxHealth = maxHealth;
     this.inventory = inventory;
+  }
+}
+
+const enemyTypes = {
+  normal: {
+    health: 20,
+    damage: 5,
+    color: rgb(50, 200, 210),
+    speed: speed - 0.07,
+    xp: 5,
+  },
+  buff: {
+    health: 35,
+    damage: 8,
+    color: rgb(50, 62, 192),
+    speed: speed - 0.05,
+    xp: 9,
+  },
+  translucent: {
+    health: 14,
+    damage: 3,
+    color: rgba(255, 255, 255, 0.1),
+    speed: speed - 0.03,
+    xp: 14,
+  },
+};
+
+class Enemy {
+  constructor(x, y, type = null) {
+    if (!type) {
+      const randomNumber = random(0, 100);
+
+      if (randomNumber < 60) {
+        type = "normal";
+      } else if (randomNumber < 90) {
+        type = "buff";
+      } else if (randomNumber < 100) {
+        type = "translucent";
+      }
+    }
+    const values = enemyTypes[type];
+    for (const [k, v] of Object.entries(values)) {
+      this[k] = v;
+    }
+    this.x = x;
+    this.y = y;
   }
 }
 
@@ -145,6 +216,8 @@ function worldToScreen(x, y) {
   return [(x - realCameraX + cameraWidth / 2) * tileSize, (y - realCameraY + cameraHeight / 2) * tileSize];
 }
 
+// other vars
+
 const map = [];
 
 for (let i = 0; i < colCount; i++) {
@@ -166,17 +239,68 @@ function createMapRect(sx, sy, ex, ey, tileType) {
 createMapRect(0, 0, rowCount, colCount, "border");
 createMapRect(1, 1, rowCount - 2, colCount - 2, "background");
 
+const enemyCount = random(70, 115);
+const enemies = [];
+
+function spawnEnemy() {
+  let x = random(1, rowCount - 2);
+  let y = random(1, colCount - 2);
+  for (let i = 0; i < 100; i++) {
+    if (!getTile(x, y).hasHitbox) break;
+    x = random(1, rowCount - 2);
+    y = random(1, colCount - 2);
+  }
+  enemies.push(new Enemy(x, y));
+}
+
+for (let i = 0; i < enemyCount; i++) {
+  spawnEnemy();
+}
+
 const p = new Player(rowCount / 2, colCount / 2, 100, 100, []);
-const speed = 0.15;
 
 let cameraX = p.x;
 let cameraY = p.y;
 let realCameraX = p.x;
 let realCameraY = p.y;
 
-const tileSize = 40;
 const cameraWidth = canvas.width / tileSize;
 const cameraHeight = canvas.height / tileSize;
+
+let attackCooldown = 0;
+const projectiles = [];
+const keys = {};
+
+let xp = 0;
+let xpReq = 15;
+
+let level = 1;
+
+let currentScreen = "game";
+
+const motionBlurFrames = [];
+
+let mouse = 0; // 0 degrees
+let mouseX = 0;
+let mouseY = 0;
+
+let immunityFrames = 0;
+let immunityFramesDefault = 120;
+
+class Projectile {
+  constructor({ x, y, dy, dx, color, damage, owner, radius = tileSize / 8, speed, hits = 1 }) {
+    this.x = x;
+    this.y = y;
+    this.dx = dx;
+    this.dy = dy;
+    this.color = color;
+    this.damage = damage;
+    this.owner = owner;
+    this.radius = radius;
+    this.speed = speed;
+    this.hits = hits;
+  }
+}
 
 function cap(val, { min = -Infinity, max = Infinity }) {
   [min, max] = [Math.min(min, max), Math.max(min, max)];
@@ -194,11 +318,8 @@ function rgba(r, g, b, a) {
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
 
-const keys = {};
-
 document.addEventListener("keydown", (e) => {
   keys[e.code.toLowerCase().replace("key", "")] = true;
-  activeMovement = "keyboard";
 });
 
 document.addEventListener("keyup", (e) => {
@@ -242,12 +363,12 @@ function checkCollisions(x, y, radius) {
   return false;
 }
 
-const motionBlurFrames = [];
-const motionBlurCount = 35; // how many frames
-
-let mouse = 0; // 0 degrees
-let mouseX = 0;
-let mouseY = 0;
+function checkCircleCollision({ x1, y1, r1, x2, y2, r2 }) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const d = dx * dx + dy * dy;
+  return d <= (r1 + r2) * (r1 + r2);
+}
 
 function degToRad(deg) {
   return deg * (Math.PI / 180);
@@ -257,57 +378,54 @@ function radToDeg(rad) {
   return (rad * 180) / Math.PI;
 }
 
-let activeMovement = "keyboard";
-
 document.addEventListener("mousemove", (e) => {
-  activeMovement = "mouse";
   // actually wrote this myself, used AI to fact check it & for the scaling math
   const rect = canvas.getBoundingClientRect();
   mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
   mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
 });
 
-function move() {
+function handleInput() {
   const oldx = p.x;
   const oldy = p.y;
-  if (activeMovement === "keyboard" && false) {
-    // deactivated because mouse is just better in this case
-    const moves = [
-      { key: () => keys.w, move: { x: 0, y: -1 } },
-      { key: () => keys.s, move: { x: 0, y: 1 } },
-      { key: () => keys.a, move: { x: -1, y: 0 } },
-      { key: () => keys.d, move: { x: 1, y: 0 } },
-    ];
-    for (const set of moves) {
-      if (set.key()) {
-        const stepSize = 0.02;
-        for (let m = 0; m < speed; m += stepSize) {
-          if (!checkCollisions(p.x + stepSize * set.move.x, p.y + stepSize * set.move.y, 0.5)) {
-            p.x += stepSize * set.move.x;
-            p.y += stepSize * set.move.y;
-          }
-        }
-      }
+
+  // default movement now
+  const [px, py] = worldToScreen(p.x, p.y);
+  const dx = mouseX - px;
+  const dy = mouseY - py;
+
+  // ai for this syntax
+  mouse = radToDeg(Math.atan2(dy, dx));
+
+  // used ai to check cos vs sin
+  const mx = Math.cos(degToRad(mouse));
+  const my = Math.sin(degToRad(mouse));
+
+  const stepSize = 0.02;
+  for (let m = 0; m < speed; m += stepSize) {
+    if (!checkCollisions(p.x + stepSize * mx, p.y, 0.5)) {
+      p.x += stepSize * mx;
     }
-  } else if (activeMovement === "mouse") {
-    const [px, py] = worldToScreen(p.x, p.y);
-    const dx = mouseX - px;
-    const dy = mouseY - py;
+    if (!checkCollisions(p.x, p.y + stepSize * my, 0.5)) {
+      p.y += stepSize * my;
+    }
+  }
 
-    // ai for this syntax
-    mouse = radToDeg(Math.atan2(dy, dx));
+  if (attackCooldown <= 0) {
+    const attackDirs = [
+      { key: () => keys.w, d: { x: 0, y: -1 } },
+      { key: () => keys.s, d: { x: 0, y: 1 } },
+      { key: () => keys.a, d: { x: -1, y: 0 } },
+      { key: () => keys.d, d: { x: 1, y: 0 } },
+    ];
 
-    // used ai to check cos vs sin
-    const mx = Math.cos(degToRad(mouse));
-    const my = Math.sin(degToRad(mouse));
+    for (const i of attackDirs) {
+      if (i.key()) {
+        const x = i.d.x;
+        const y = i.d.y;
+        attackCooldown = 25;
 
-    const stepSize = 0.02;
-    for (let m = 0; m < speed; m += stepSize) {
-      if (!checkCollisions(p.x + stepSize * mx, p.y, 0.5)) {
-        p.x += stepSize * mx;
-      }
-      if (!checkCollisions(p.x, p.y + stepSize * my, 0.5)) {
-        p.y += stepSize * my;
+        projectiles.push(new Projectile({ x: p.x, y: p.y, dx: x, dy: y, color: rgb(random(0, 255), random(0, 255), random(0, 255)), damage: 2, owner: "player", speed: speed * 2 }));
       }
     }
   }
@@ -326,21 +444,109 @@ function drawTile(x, y, color) {
 }
 
 function draw() {
-  for (const row of map) {
-    for (const tile of row) {
-      drawTile(tile.x, tile.y, tile.color);
+  for (let x = Math.floor(realCameraX - cameraWidth / 2 - 2); x <= Math.ceil(realCameraX + cameraWidth / 2 + 2); x++) {
+    for (let y = Math.floor(realCameraY - cameraHeight / 2 - 2); y <= Math.ceil(realCameraY + cameraHeight / 2 + 2); y++) {
+      if (inBounds(x, y)) drawTile(x, y, getTile(x, y).color);
     }
   }
+
+  for (const e of enemies) {
+    const [x, y] = worldToScreen(e.x, e.y);
+    circle(x, y, tileSize / 2, e.color);
+  }
+
+  for (const p of projectiles) {
+    const [x, y] = worldToScreen(p.x, p.y);
+    circle(x, y, p.radius, p.color, 2, "black");
+  }
+
   const [px, py] = worldToScreen(p.x, p.y);
 
-  for (let i = motionBlurFrames.length - 1; i >= 0; i--) {
+  for (let i = 0; i < motionBlurFrames.length; i++) {
     const frame = motionBlurFrames[i];
-    console.log(motionBlurFrames, motionBlurFrames[i], i);
     const effect = (motionBlurFrames.length - i + motionBlurCount) / (motionBlurFrames.length + motionBlurCount);
     const [fx, fy] = worldToScreen(frame.x, frame.y);
+
     circle(fx, fy, (tileSize / 2) * effect, rgba(194 * effect, 16 * effect, 16 * effect, 1 * effect));
   }
   circle(px, py, tileSize / 2, rgba(194, 16, 16, 1), 3, rgba(0, 0, 0, 0.5));
+
+  if (immunityFrames >= 0) {
+    circle(px, py, tileSize / 2 + tileSize / 4, rgba(173, 216, 230, (immunityFrames + 60) / (immunityFramesDefault + 60)));
+  }
+
+  const border = canvas.height / 200; // 10% of the vertical space of the whole bar, 0.5% of the whole canvas height
+  const padding = 15;
+  const total = canvas.width - padding * 2 - border * 2; // 15 px of padding + border on both sides
+  const height = canvas.height / 40; // 2.5% of the vertical space
+  rect(padding, canvas.height - height - border - padding, total + border * 2, height + border * 2, "black");
+  rect(padding + border, canvas.height - height - padding, Math.floor(total * (p.health / p.maxHealth)), height, "red");
+
+  rect(padding, canvas.height - height * 2 - border - padding, total + border * 2, height + border * 2, "black");
+  rect(padding + border, canvas.height - height * 2 - padding, Math.floor(total * (xp / xpReq)), height, "lightblue");
+  text("Level: " + level, padding + border, canvas.height - height * 2 - padding, height, { color: "white", invert: true });
+}
+
+function updateEnemies() {
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    if (e.health <= 0) {
+      enemies.splice(i, 1);
+      xp += e.xp;
+      continue;
+    }
+    const dx = p.x - e.x;
+    const dy = p.y - e.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const udist = Math.abs(e.speed / dist);
+    const ux = dx * udist;
+    const uy = dy * udist;
+    let xValid = true;
+    let yValid = true;
+    for (let j = 0; j < enemies.length; j++) {
+      if (j === i) continue;
+      const ej = enemies[j];
+      if (checkCircleCollision({ x1: e.x + ux, y1: e.y, r1: 0.5, x2: ej.x, y2: ej.y, r2: 0.5 })) {
+        xValid = false;
+      }
+      if (checkCircleCollision({ x1: e.x, y1: e.y + uy, r1: 0.5, x2: ej.x, y2: ej.y, r2: 0.5 })) {
+        yValid = false;
+      }
+    }
+
+    if (xValid) e.x += ux;
+    if (yValid) e.y += uy;
+
+    if (checkCircleCollision({ x1: e.x, y1: e.y, r1: 0.5, x2: p.x, y2: p.y, r2: 0.5 }) && immunityFrames <= 0) {
+      immunityFrames = immunityFramesDefault;
+      p.health -= 1;
+    }
+  }
+}
+
+function updateProjectiles() {
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const proj = projectiles[i];
+    proj.x += proj.dx * proj.speed;
+    proj.y += proj.dy * proj.speed;
+
+    // now, check for collisions
+    if (proj.owner === "enemy") {
+      if (checkCircleCollision({ x1: proj.x, y1: proj.y, r1: proj.radius / tileSize, x2: p.x, y2: p.y, r2: 0.5 })) {
+        p.health -= proj.damage;
+        proj.hits -= 1;
+      }
+    } else if (proj.owner === "player") {
+      for (const e of enemies) {
+        if (checkCircleCollision({ x1: proj.x, y1: proj.y, r1: proj.radius / tileSize, x2: e.x, y2: e.y, r2: 0.5 })) {
+          proj.hits -= 1;
+          e.health -= proj.damage;
+        }
+      }
+    }
+
+    if (proj.hits <= 0 || !inBounds(proj.x, proj.y)) projectiles.splice(i, 1);
+  }
 }
 
 function loop() {
@@ -349,8 +555,23 @@ function loop() {
   realCameraX = cameraX + (realCameraX - cameraX) * 0.2;
   realCameraY = cameraY + (realCameraY - cameraY) * 0.2;
 
-  move();
+  if (currentScreen === "game") {
+    handleInput();
+    updateEnemies();
+
+    updateProjectiles();
+  }
+
   draw();
+
+  attackCooldown -= 1;
+  immunityFrames -= 1;
+
+  if (xp >= xpReq) {
+    xp = xp % xpReq;
+    level += Math.floor(xp / xpReq);
+    currentScreen = "levelup";
+  }
 
   requestAnimationFrame(loop);
 }
