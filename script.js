@@ -301,11 +301,14 @@ const motionBlurFrames = [];
 let mouse = 0; // 0 degrees
 let mouseX = 0;
 let mouseY = 0;
+let mouseDown = false;
 
 let immunityFrames = 0;
 let immunityFramesDefault = 120;
 
 let levelupChoices = [];
+
+const root2 = Math.SQRT2;
 
 const levelUpOptions = [
   {
@@ -342,6 +345,8 @@ const levelUpOptions = [
   },
 ];
 
+let lastRegen = 0;
+
 for (const option of levelUpOptions) {
   option.canBuy = function () {
     if (this.level < this.effect.length - 1) return p.maxHealth > this.cost[this.level + 1];
@@ -364,6 +369,7 @@ for (const option of levelUpOptions) {
       p.maxHealth -= this.getCost();
       this.level += 1;
       upgradeMods[this.id] = this.getCurrentEffect();
+      p.health = Math.max(p.maxHealth, p.health);
     }
   };
 }
@@ -374,6 +380,7 @@ let upgradeMods = {
   speed: 0,
   regen: 0,
   projSpeed: 0,
+  attackCooldown: 25,
 };
 
 let clickableBtns = [];
@@ -415,6 +422,28 @@ document.addEventListener("keydown", (e) => {
 
 document.addEventListener("keyup", (e) => {
   keys[e.code.toLowerCase().replace("key", "")] = false;
+});
+
+document.addEventListener("mousemove", (e) => {
+  // actually wrote this myself, used AI to fact check it & for the scaling math
+  const rect = canvas.getBoundingClientRect();
+  mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+  mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
+});
+
+document.addEventListener("pointerdown", (e) => {
+  mouseDown = true;
+  if (currentScreen === "levelup") {
+    for (const btn of clickableBtns) {
+      if (mouseX >= btn.left && mouseX <= btn.right && mouseY >= btn.top && mouseY <= btn.bottom) {
+        btn.clickFunction();
+      }
+    }
+  }
+});
+
+document.addEventListener("pointerup", () => {
+  mouseDown = false;
 });
 
 function checkCollisions(x, y, radius) {
@@ -469,17 +498,12 @@ function radToDeg(rad) {
   return (rad * 180) / Math.PI;
 }
 
-document.addEventListener("mousemove", (e) => {
-  // actually wrote this myself, used AI to fact check it & for the scaling math
-  const rect = canvas.getBoundingClientRect();
-  mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
-  mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
-});
-
 function handleInput() {
   const oldx = p.x;
   const oldy = p.y;
 
+  // keepign this code here in case i ever go back to mouse movement
+  /*
   // default movement now
   const [px, py] = worldToScreen(p.x, p.y);
   const dx = mouseX - px;
@@ -501,34 +525,104 @@ function handleInput() {
       p.y += stepSize * my;
     }
   }
+  */
 
   if (attackCooldown <= 0) {
-    const attackDirs = [
-      { key: () => keys.w, d: { x: 0, y: -1 } },
-      { key: () => keys.s, d: { x: 0, y: 1 } },
-      { key: () => keys.a, d: { x: -1, y: 0 } },
-      { key: () => keys.d, d: { x: 1, y: 0 } },
-    ];
+    // I want to keep this code here incase i ever switch back to mouse shooting
+    /*const attackDirs = [
+        { key: () => keys.w, d: { x: 0, y: -1 } },
+        { key: () => keys.s, d: { x: 0, y: 1 } },
+        { key: () => keys.a, d: { x: -1, y: 0 } },
+        { key: () => keys.d, d: { x: 1, y: 0 } },
+      ];
 
-    for (const i of attackDirs) {
-      if (i.key()) {
-        const x = i.d.x;
-        const y = i.d.y;
-        attackCooldown = 25;
+      for (const i of attackDirs) {
+        if (i.key()) {
+          const x = i.d.x;
+          const y = i.d.y;
+          attackCooldown = upgradeMods.attackCooldown;
 
-        projectiles.push(
-          new Projectile({
-            x: p.x,
-            y: p.y,
-            dx: x,
-            dy: y,
-            color: rgb(random(0, 255), random(0, 255), random(0, 255)),
-            damage: baseDamage + upgradeMods.damage,
-            owner: "player",
-            speed: (baseSpeed + upgradeMods.projSpeed) * 2,
-          }),
-        );
-      }
+          projectiles.push(
+            new Projectile({
+              x: p.x,
+              y: p.y,
+              dx: x,
+              dy: y,
+              color: rgb(random(0, 255), random(0, 255), random(0, 255)),
+              damage: baseDamage + upgradeMods.damage,
+              owner: "player",
+              speed: (baseSpeed + upgradeMods.projSpeed) * 2,
+            }),
+          );
+        }
+      }*/
+
+    if (mouseDown) {
+      const [px, py] = worldToScreen(p.x, p.y);
+      const dx = mouseX - px;
+      const dy = mouseY - py;
+
+      const d = Math.sqrt(dx * dx + dy * dy);
+      const ud = 1 / d;
+      const ux = dx * ud;
+      const uy = dy * ud;
+
+      attackCooldown = upgradeMods.attackCooldown;
+
+      projectiles.push(
+        new Projectile({
+          x: p.x,
+          y: p.y,
+          dx: ux,
+          dy: uy,
+          color: rgb(random(0, 255), random(0, 255), random(0, 255)),
+          damage: baseDamage + upgradeMods.damage,
+          owner: "player",
+          speed: (baseSpeed + upgradeMods.projSpeed) * 2,
+        }),
+      );
+    }
+  }
+
+  const dirsArr = [
+    { key: keys.w, dir: { x: 0, y: -1 }, k: "w" },
+    { key: keys.s, dir: { x: 0, y: 1 }, k: "s" },
+    { key: keys.a, dir: { x: -1, y: 0 }, k: "a" },
+    { key: keys.d, dir: { x: 1, y: 0 }, k: "d" },
+  ].filter((v) => v.key);
+
+  const dirsObj = Object.fromEntries(dirsArr.map((item) => [item.k, item]));
+
+  // point of this deletion is so that you have at most 2 keys, and then I can have a case for 1 key where it just moves in that direction, and a case for the other direction where it moves root2 units in their average direction
+  if (dirsObj.a && dirsObj.d) {
+    delete dirsObj.a;
+    delete dirsObj.d;
+  }
+
+  if (dirsObj.w && dirsObj.s) {
+    delete dirsObj.w;
+    delete dirsObj.s;
+  }
+
+  const dirs = Object.values(dirsObj);
+
+  let mx = dirs[0]?.dir.x ?? 0;
+  let my = dirs[0]?.dir.y ?? 0;
+
+  if (dirs.length === 2) {
+    const avgX = (dirs[0].dir.x + dirs[1].dir.x) / 2; // now this is going to be either positive or negative 1/2
+    const avgY = (dirs[0].dir.y + dirs[1].dir.y) / 2; // same thing - positive or negative 1/2
+    mx = (avgX * 2) / root2;
+    my = (avgY * 2) / root2;
+  }
+
+  const stepSize = 0.02;
+  for (let m = 0; m < baseSpeed + upgradeMods.speed; m += stepSize) {
+    if (!checkCollisions(p.x + stepSize * mx, p.y, 0.5)) {
+      p.x += stepSize * mx;
+    }
+    if (!checkCollisions(p.x, p.y + stepSize * my, 0.5)) {
+      p.y += stepSize * my;
     }
   }
 
@@ -544,16 +638,6 @@ function drawTile(x, y, color) {
   rect(sx + 3, sy + 3, tileSize - 6, tileSize - 6, rgb(color.r, color.g, color.b));
   rect(sx, sy, tileSize - 6, tileSize - 6, rgb(color.r * 1.2, color.g * 1.2, color.b * 1.2));
 }
-
-document.addEventListener("click", (e) => {
-  if (currentScreen === "levelup") {
-    for (const btn of clickableBtns) {
-      if (mouseX >= btn.left && mouseX <= btn.right && mouseY >= btn.top && mouseY <= btn.bottom) {
-        btn.clickFunction();
-      }
-    }
-  }
-});
 
 function draw() {
   for (let x = Math.floor(realCameraX - cameraWidth / 2 - 2); x <= Math.ceil(realCameraX + cameraWidth / 2 + 2); x++) {
@@ -719,6 +803,7 @@ function updateProjectiles() {
       }
     } else if (proj.owner === "player") {
       for (const e of enemies) {
+        if (proj.hits <= 0) break;
         if (
           checkCircleCollision({
             x1: proj.x,
@@ -765,6 +850,12 @@ function loop() {
   realCameraY = cameraY + (realCameraY - cameraY) * 0.2;
 
   if (currentScreen === "game") {
+    if (performance.now() - lastRegen > 1000) {
+      lastRegen = performance.now();
+      health += upgradeMods.regen;
+    }
+    attackCooldown -= 1;
+    immunityFrames -= 1;
     handleInput();
     updateEnemies();
 
@@ -773,17 +864,24 @@ function loop() {
 
   draw();
 
-  attackCooldown -= 1;
-  immunityFrames -= 1;
+  const [px, py] = worldToScreen(p.x, p.y);
+  const dx = mouseX - px;
+  const dy = mouseY - py;
+
+  // ai for this syntax
+  mouse = radToDeg(Math.atan2(dy, dx));
 
   if (xp >= xpReq) {
-    xp = xp % xpReq;
     level += Math.floor(xp / xpReq);
+    xp = xp % xpReq;
+    xpReq = Math.floor(xpReq * 1.3); // exponential scaling
     currentScreen = "levelup";
     levelupChoices = getLevelUpChoices(level);
 
     const padding = canvas.width * 0.05;
     const widthPer = (canvas.width - padding * 4) / 3;
+
+    clickableBtns = [];
 
     for (let i = 0; i < 3; i++) {
       const choice = levelupChoices[i];
@@ -806,6 +904,7 @@ function loop() {
           if (!buy) return;
           choice.buy();
           currentScreen = "game";
+          mouseDown = false;
         },
         choice,
       };
@@ -819,5 +918,3 @@ function loop() {
 }
 
 requestAnimationFrame(loop);
-
-xp = 100000;
