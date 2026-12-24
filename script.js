@@ -25,21 +25,39 @@ function circle(x, y, radius, color = "rgb(255, 255, 255)", swidth = 0, scol = "
   ctx.stroke();
 }
 
-function text(text, x, y, lineHeight, { color = "white", fontFamily = "monospace", invert = false, c = ctx } = {}) {
+function text(text, x, y, lineHeight, { color = "white", fontFamily = "monospace", invert = false, center = false, maxWidth = null, c = ctx } = {}) {
   c.save();
-  c.font = `${lineHeight}px ${fontFamily}`;
-  c.textAlign = "left";
+
+  const lines = String(text).split("\n");
+  let fontSize = lineHeight;
+
+  if (maxWidth !== null) {
+    const baseSize = 100;
+    c.font = `${baseSize}px ${fontFamily}`;
+    const widestLine = Math.max(...lines.map((line) => c.measureText(line).width));
+    if (widestLine > 0) {
+      fontSize = Math.floor((maxWidth / widestLine) * baseSize);
+    }
+  }
+
+  c.font = `${fontSize}px ${fontFamily}`;
+  c.textAlign = center ? "center" : "left";
   c.textBaseline = "top";
+
   if (invert) {
     c.globalCompositeOperation = "difference";
     c.fillStyle = "white";
   } else {
     c.fillStyle = color;
   }
-  const lines = String(text).split("\n");
+
+  const totalHeight = lines.length * fontSize;
+  const startY = center ? y - totalHeight / 2 : y;
+
   for (let i = 0; i < lines.length; i++) {
-    c.fillText(lines[i], x, y + i * lineHeight);
+    c.fillText(lines[i], x, startY + i * fontSize);
   }
+
   c.restore();
 }
 
@@ -287,6 +305,43 @@ let mouseY = 0;
 let immunityFrames = 0;
 let immunityFramesDefault = 120;
 
+let levelupChoices = [];
+
+const levelUpOptions = [
+  {
+    req: 1, // level you need to be to access it
+    name: "Regeneration",
+    effect: [0, 0.1, 0.3, 0.6, 1], // how much health regenerated every second
+    cost: [0, 5, 10, 20, 45], // cost in max hp
+    level: 0,
+    getCost() {
+      return this.level === this.cost.length ? "Max Level" : this.cost[this.level + 1];
+    },
+  },
+  {
+    req: 1,
+    name: "Damage Boost",
+    effect: [0, 2, 5, 8, 11, 15],
+    cost: [0, 5, 10, 15, 25, 40],
+    level: 0,
+    getCost() {
+      return this.level === this.cost.length ? "Max Level" : this.cost[this.level + 1];
+    },
+  },
+  {
+    req: 1,
+    name: "Speed",
+    effect: [0, 0.02, 0.05, 0.12, 0.2],
+    cost: [0, 5, 12, 25, 50],
+    level: 0,
+    getCost() {
+      return this.level === this.cost.length ? "Max Level" : this.cost[this.level + 1];
+    },
+  },
+];
+
+let clickableBtns = [];
+
 class Projectile {
   constructor({ x, y, dy, dx, color, damage, owner, radius = tileSize / 8, speed, hits = 1 }) {
     this.x = x;
@@ -425,7 +480,18 @@ function handleInput() {
         const y = i.d.y;
         attackCooldown = 25;
 
-        projectiles.push(new Projectile({ x: p.x, y: p.y, dx: x, dy: y, color: rgb(random(0, 255), random(0, 255), random(0, 255)), damage: 2, owner: "player", speed: speed * 2 }));
+        projectiles.push(
+          new Projectile({
+            x: p.x,
+            y: p.y,
+            dx: x,
+            dy: y,
+            color: rgb(random(0, 255), random(0, 255), random(0, 255)),
+            damage: 2,
+            owner: "player",
+            speed: speed * 2,
+          }),
+        );
       }
     }
   }
@@ -442,6 +508,16 @@ function drawTile(x, y, color) {
   rect(sx + 3, sy + 3, tileSize - 6, tileSize - 6, rgb(color.r, color.g, color.b));
   rect(sx, sy, tileSize - 6, tileSize - 6, rgb(color.r * 1.2, color.g * 1.2, color.b * 1.2));
 }
+
+document.addEventListener("click", (e) => {
+  if (currentScreen === "levelup") {
+    for (const btn of clickableBtns) {
+      if (mouseX >= btn.left && mouseX <= btn.right && mouseY >= btn.top && mouseY <= btn.bottom) {
+        btn.clickFunction();
+      }
+    }
+  }
+});
 
 function draw() {
   for (let x = Math.floor(realCameraX - cameraWidth / 2 - 2); x <= Math.ceil(realCameraX + cameraWidth / 2 + 2); x++) {
@@ -485,6 +561,34 @@ function draw() {
   rect(padding, canvas.height - height * 2 - border - padding, total + border * 2, height + border * 2, "black");
   rect(padding + border, canvas.height - height * 2 - padding, Math.floor(total * (xp / xpReq)), height, "lightblue");
   text("Level: " + level, padding + border, canvas.height - height * 2 - padding, height, { color: "white", invert: true });
+
+  if (currentScreen === "levelup") {
+    const padding = canvas.width * 0.05;
+    const widthPer = (canvas.width - padding * 4) / 3;
+
+    for (let i = 0; i < 3; i++) {
+      const choice = levelupChoices[i];
+      const x = padding + (widthPer + padding) * i;
+      const rad = widthPer / 2;
+      circle(x + rad, padding + rad, rad, "black");
+      rect(x, padding + rad, widthPer, canvas.height - padding * 2 - rad * 2, "black");
+      circle(x + rad, canvas.height - padding - rad, rad, "black");
+      const cx = x + widthPer / 2;
+      const sy = padding + rad;
+      text(choice.name, cx, sy, 10, { color: "white", maxWidth: widthPer - 30, center: true });
+      //text("Buy for " + choice.cost[choice.level + 1], cx, sy + rad + padding / 2);
+    }
+
+    for (let i = 0; i < clickableBtns.length; i++) {
+      const btn = clickableBtns[i];
+      const x = padding + (widthPer + padding) * i;
+      const rad = widthPer / 2;
+      const cx = x + widthPer / 2;
+      const sy = padding + rad;
+      rect(btn.left, btn.top, btn.right - btn.left, btn.bottom - btn.top, btn.color, btn.outlineWidth, btn.outlineColor);
+      text("Buy for " + btn.choice.getCost(), cx, sy + rad + padding / 2);
+    }
+  }
 }
 
 function updateEnemies() {
@@ -506,10 +610,28 @@ function updateEnemies() {
     for (let j = 0; j < enemies.length; j++) {
       if (j === i) continue;
       const ej = enemies[j];
-      if (checkCircleCollision({ x1: e.x + ux, y1: e.y, r1: 0.5, x2: ej.x, y2: ej.y, r2: 0.5 })) {
+      if (
+        checkCircleCollision({
+          x1: e.x + ux,
+          y1: e.y,
+          r1: 0.5,
+          x2: ej.x,
+          y2: ej.y,
+          r2: 0.5,
+        })
+      ) {
         xValid = false;
       }
-      if (checkCircleCollision({ x1: e.x, y1: e.y + uy, r1: 0.5, x2: ej.x, y2: ej.y, r2: 0.5 })) {
+      if (
+        checkCircleCollision({
+          x1: e.x,
+          y1: e.y + uy,
+          r1: 0.5,
+          x2: ej.x,
+          y2: ej.y,
+          r2: 0.5,
+        })
+      ) {
         yValid = false;
       }
     }
@@ -517,7 +639,17 @@ function updateEnemies() {
     if (xValid) e.x += ux;
     if (yValid) e.y += uy;
 
-    if (checkCircleCollision({ x1: e.x, y1: e.y, r1: 0.5, x2: p.x, y2: p.y, r2: 0.5 }) && immunityFrames <= 0) {
+    if (
+      checkCircleCollision({
+        x1: e.x,
+        y1: e.y,
+        r1: 0.5,
+        x2: p.x,
+        y2: p.y,
+        r2: 0.5,
+      }) &&
+      immunityFrames <= 0
+    ) {
       immunityFrames = immunityFramesDefault;
       p.health -= 1;
     }
@@ -532,13 +664,31 @@ function updateProjectiles() {
 
     // now, check for collisions
     if (proj.owner === "enemy") {
-      if (checkCircleCollision({ x1: proj.x, y1: proj.y, r1: proj.radius / tileSize, x2: p.x, y2: p.y, r2: 0.5 })) {
+      if (
+        checkCircleCollision({
+          x1: proj.x,
+          y1: proj.y,
+          r1: proj.radius / tileSize,
+          x2: p.x,
+          y2: p.y,
+          r2: 0.5,
+        })
+      ) {
         p.health -= proj.damage;
         proj.hits -= 1;
       }
     } else if (proj.owner === "player") {
       for (const e of enemies) {
-        if (checkCircleCollision({ x1: proj.x, y1: proj.y, r1: proj.radius / tileSize, x2: e.x, y2: e.y, r2: 0.5 })) {
+        if (
+          checkCircleCollision({
+            x1: proj.x,
+            y1: proj.y,
+            r1: proj.radius / tileSize,
+            x2: e.x,
+            y2: e.y,
+            r2: 0.5,
+          })
+        ) {
           proj.hits -= 1;
           e.health -= proj.damage;
         }
@@ -547,6 +697,25 @@ function updateProjectiles() {
 
     if (proj.hits <= 0 || !inBounds(proj.x, proj.y)) projectiles.splice(i, 1);
   }
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const idx = random(0, i, true); // inclusive so it can stay in its spot
+
+    [arr[idx], arr[i]] = [arr[i], arr[idx]];
+  }
+  return arr;
+}
+
+function getLevelUpChoices(level) {
+  const choices = [];
+  for (const c of levelUpOptions) {
+    if (c.req <= level) choices.push(c);
+  }
+  const shuffled = shuffle(choices);
+  return [shuffled[0], shuffled[1], shuffled[2]];
+  // used ai for this shuffling algorithm
 }
 
 function loop() {
@@ -571,9 +740,38 @@ function loop() {
     xp = xp % xpReq;
     level += Math.floor(xp / xpReq);
     currentScreen = "levelup";
+    levelupChoices = getLevelUpChoices(level);
+
+    const padding = canvas.width * 0.05;
+    const widthPer = (canvas.width - padding * 4) / 3;
+
+    for (let i = 0; i < 3; i++) {
+      const choice = levelupChoices[i];
+      const x = padding + (widthPer + padding) * i;
+      const rad = widthPer / 2;
+      const cx = x + widthPer / 2;
+      const sy = padding + rad;
+      const btn = {
+        left: cx - widthPer / 4,
+        top: sy + rad,
+        color: "white",
+        outlineWidth: 5,
+        outlineColor: "black",
+        clickFunction() {
+          console.log("clicked");
+          const buy = confirm(`Are you sure you want to buy ${choice.name}`);
+        },
+        choice,
+      };
+      btn.right = btn.left + widthPer / 2;
+      btn.bottom = btn.top + padding;
+      clickableBtns.push(btn);
+    }
   }
 
   requestAnimationFrame(loop);
 }
 
 requestAnimationFrame(loop);
+
+xp = 100000;
