@@ -89,7 +89,7 @@ canvas.height = 720 * res;
 const tileSize = 40 * res;
 const motionBlurCount = 35; // how many frames
 
-const speed = 0.1;
+const baseSpeed = 0.1;
 
 const width = canvas.width;
 const height = canvas.height;
@@ -129,21 +129,21 @@ const enemyTypes = {
     health: 20,
     damage: 5,
     color: rgb(50, 200, 210),
-    speed: speed - 0.07,
+    speed: baseSpeed - 0.07,
     xp: 5,
   },
   buff: {
     health: 35,
     damage: 8,
     color: rgb(50, 62, 192),
-    speed: speed - 0.05,
+    speed: baseSpeed - 0.05,
     xp: 9,
   },
   translucent: {
     health: 14,
     damage: 3,
     color: rgba(255, 255, 255, 0.1),
-    speed: speed - 0.03,
+    speed: baseSpeed - 0.03,
     xp: 14,
   },
 };
@@ -314,9 +314,7 @@ const levelUpOptions = [
     effect: [0, 0.1, 0.3, 0.6, 1], // how much health regenerated every second
     cost: [0, 5, 10, 20, 45], // cost in max hp
     level: 0,
-    getCost() {
-      return this.level === this.cost.length ? "Max Level" : this.cost[this.level + 1];
-    },
+    id: "regen",
   },
   {
     req: 1,
@@ -324,9 +322,7 @@ const levelUpOptions = [
     effect: [0, 2, 5, 8, 11, 15],
     cost: [0, 5, 10, 15, 25, 40],
     level: 0,
-    getCost() {
-      return this.level === this.cost.length ? "Max Level" : this.cost[this.level + 1];
-    },
+    id: "damage",
   },
   {
     req: 1,
@@ -334,11 +330,51 @@ const levelUpOptions = [
     effect: [0, 0.02, 0.05, 0.12, 0.2],
     cost: [0, 5, 12, 25, 50],
     level: 0,
-    getCost() {
-      return this.level === this.cost.length ? "Max Level" : this.cost[this.level + 1];
-    },
+    id: "speed",
+  },
+  {
+    req: 2,
+    name: "Projectile Speed",
+    effect: [0, 0.02, 0.07, 0.15, 0.23],
+    cost: [0, 7, 16, 24, 38],
+    level: 0,
+    id: "projSpeed",
   },
 ];
+
+for (const option of levelUpOptions) {
+  option.canBuy = function () {
+    if (this.level < this.effect.length - 1) return p.maxHealth > this.cost[this.level + 1];
+    return false;
+  };
+  option.getCost = function () {
+    return !this.canBuy() ? "Max Level" : this.cost[this.level + 1];
+  };
+  option.getCurrentEffect = function () {
+    return this.effect[this.level];
+  };
+  option.getNextEffect = function () {
+    return !this.canBuy() ? "Max Level" : this.effect[this.level + 1];
+  };
+  option.getLevel = function () {
+    return !this.canBuy() ? "Max Level" : this.level;
+  };
+  option.buy = function () {
+    if (this.canBuy()) {
+      p.maxHealth -= this.getCost();
+      this.level += 1;
+      upgradeMods[this.id] = this.getCurrentEffect();
+    }
+  };
+}
+
+const baseDamage = 2;
+let upgradeMods = {
+  damage: 0,
+  speed: 0,
+  regen: 0,
+  projSpeed: 0,
+};
 
 let clickableBtns = [];
 
@@ -457,7 +493,7 @@ function handleInput() {
   const my = Math.sin(degToRad(mouse));
 
   const stepSize = 0.02;
-  for (let m = 0; m < speed; m += stepSize) {
+  for (let m = 0; m < baseSpeed + upgradeMods.speed; m += stepSize) {
     if (!checkCollisions(p.x + stepSize * mx, p.y, 0.5)) {
       p.x += stepSize * mx;
     }
@@ -487,9 +523,9 @@ function handleInput() {
             dx: x,
             dy: y,
             color: rgb(random(0, 255), random(0, 255), random(0, 255)),
-            damage: 2,
+            damage: baseDamage + upgradeMods.damage,
             owner: "player",
-            speed: speed * 2,
+            speed: (baseSpeed + upgradeMods.projSpeed) * 2,
           }),
         );
       }
@@ -586,7 +622,11 @@ function draw() {
       const cx = x + widthPer / 2;
       const sy = padding + rad;
       rect(btn.left, btn.top, btn.right - btn.left, btn.bottom - btn.top, btn.color, btn.outlineWidth, btn.outlineColor);
-      text("Buy for " + btn.choice.getCost(), cx, sy + rad + padding / 2);
+      text("Buy for " + btn.choice.getCost() + " max health points", cx, sy + rad + padding / 2, (btn.bottom - btn.top) * (5 / 6), {
+        color: "black",
+        center: true,
+        maxWidth: (btn.right - btn.left) * (5 / 6),
+      });
     }
   }
 }
@@ -651,7 +691,7 @@ function updateEnemies() {
       immunityFrames <= 0
     ) {
       immunityFrames = immunityFramesDefault;
-      p.health -= 1;
+      p.health -= e.damage;
     }
   }
 }
@@ -758,8 +798,14 @@ function loop() {
         outlineWidth: 5,
         outlineColor: "black",
         clickFunction() {
-          console.log("clicked");
-          const buy = confirm(`Are you sure you want to buy ${choice.name}`);
+          if (!choice.canBuy()) {
+            alert("This upgrade is already max level!");
+            return;
+          }
+          const buy = confirm(`Are you sure you want to buy ${choice.name} for ${choice.getCost()} health points?`);
+          if (!buy) return;
+          choice.buy();
+          currentScreen = "game";
         },
         choice,
       };
