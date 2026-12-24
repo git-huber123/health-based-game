@@ -4,6 +4,7 @@
 
 | Commit            | Hours Gained | Total Hours | Notes                                                            |
 | ----------------- | ------------ | ----------- | ---------------------------------------------------------------- |
+| VFX & Aura        | 0.6H         | 8.7H        | The projectiles look insane now!                                 |
 | More Buttons      | 0.4H         | 8.1H        | The pause menu is pretty important, clickableBtns is a cool var! |
 | Swap WASD & Mouse | 0.6H         | 7.7H        | It's better with mouse shooting & WASD movement, IMO             |
 | Upgrades          | 0.5H         | 7.1H        | Pretty good progress, need to make the game loop balanced tho    |

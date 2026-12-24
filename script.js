@@ -25,6 +25,25 @@ function circle(x, y, radius, color = "rgb(255, 255, 255)", swidth = 0, scol = "
   ctx.stroke();
 }
 
+function drawBloomHalo(x, y, radius, color) {
+  // ai function
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+
+  const bloomRadius = radius * 4;
+  const grad = ctx.createRadialGradient(x, y, radius * 0.2, x, y, bloomRadius);
+  grad.addColorStop(0, "white"); // intense center
+  grad.addColorStop(0.25, color); // vivid mid-glow
+  grad.addColorStop(1, "transparent"); // smooth fade to nothing
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(x, y, bloomRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
 function text(text, x, y, lineHeight, { color = "white", fontFamily = "monospace", invert = false, center = false, maxWidth = null, c = ctx } = {}) {
   c.save();
 
@@ -87,7 +106,7 @@ const res = 1; // default resolution is 1, performance-friendly is 0.5
 canvas.width = 1280 * res;
 canvas.height = 720 * res;
 const tileSize = 40 * res;
-const motionBlurCount = 35; // how many frames
+const motionBlurCount = 15; // how many frames
 
 const baseSpeed = 0.1;
 
@@ -195,13 +214,13 @@ function getTileColor(type) {
     }
     case "background": {
       // 219, 76, 224
-      const minDim = 0.2;
-      const maxDim = 0.5;
+      const minDim = 0.6;
+      const maxDim = 1;
       const d = r(minDim, maxDim);
       return {
-        r: 219 * d,
-        g: 76 * d,
-        b: 224 * d,
+        r: 17 * d,
+        g: 19 * d,
+        b: 79 * d,
       };
     }
   }
@@ -343,9 +362,36 @@ const levelUpOptions = [
     level: 0,
     id: "projSpeed",
   },
+  {
+    req: 1,
+    name: "Aura",
+    effect: [0, 0.2, 0.5, 1.2, 2.5, 5, 8],
+    cost: [0, 5, 12, 20, 33, 50, 80],
+    level: 0,
+    id: "aura",
+  },
 ];
 
+const cachedEffectSearches = {};
+
+function convertEffectToLvl(id, effect) {
+  let cached = cachedEffectSearches[id];
+  if (!cached) {
+    for (const upgrade of levelUpOptions) {
+      if (upgrade.id === id) {
+        cachedEffectSearches[id] = upgrade;
+        cached = upgrade;
+      }
+    }
+  }
+
+  const lvl = cached.effect.indexOf(effect);
+  return lvl;
+}
+
 let lastRegen = 0;
+
+const transparent = rgba(0, 0, 0, 0);
 
 for (const option of levelUpOptions) {
   option.canBuy = function () {
@@ -579,7 +625,7 @@ function handleInput() {
           y: p.y,
           dx: ux,
           dy: uy,
-          color: rgb(random(0, 255), random(0, 255), random(0, 255)),
+          color: `hsl(${random(0, 360)}, 100%, 50%)`,
           damage: baseDamage + upgradeMods.damage,
           owner: "player",
           speed: (baseSpeed + upgradeMods.projSpeed) * 2,
@@ -675,26 +721,37 @@ function draw() {
     }
   }
 
+  const shadowOffset = tileSize * 0.15;
+
   for (const e of enemies) {
     const [x, y] = worldToScreen(e.x, e.y);
+    circle(x + shadowOffset, y + shadowOffset, tileSize * 0.45, rgba(0, 0, 0, 0.35));
+
     circle(x, y, tileSize / 2, e.color);
   }
 
   for (const p of projectiles) {
     const [x, y] = worldToScreen(p.x, p.y);
-    circle(x, y, p.radius, p.color, 2, "black");
+    circle(x, y, p.radius, p.color);
+    circle(x, y, p.radius * 0.35, "white");
+    drawBloomHalo(x, y, p.radius * 2, p.color);
   }
 
   const [px, py] = worldToScreen(p.x, p.y);
+
+  circle(px + shadowOffset, py + shadowOffset, tileSize * 0.45, rgba(0, 0, 0, 0.35));
 
   for (let i = 0; i < motionBlurFrames.length; i++) {
     const frame = motionBlurFrames[i];
     const effect = (motionBlurFrames.length - i + motionBlurCount) / (motionBlurFrames.length + motionBlurCount);
     const [fx, fy] = worldToScreen(frame.x, frame.y);
 
-    circle(fx, fy, (tileSize / 2) * effect, rgba(194 * effect, 16 * effect, 16 * effect, 1 * effect));
+    const color = rgba(194 * effect, 16 * effect, 16 * effect, 0.7 * effect);
+    circle(fx, fy, (tileSize / 2) * effect, color);
   }
   circle(px, py, tileSize / 2, rgba(194, 16, 16, 1), 3, rgba(0, 0, 0, 0.5));
+
+  circle(px, py, tileSize * 1.5, transparent, (convertEffectToLvl("aura", upgradeMods.aura) * tileSize) / 4, rgba(148, 0, 211, 0.6));
 
   if (immunityFrames >= 0) {
     circle(px, py, tileSize / 2 + tileSize / 4, rgba(173, 216, 230, (immunityFrames + 60) / (immunityFramesDefault + 60)));
@@ -884,13 +941,38 @@ function loop() {
       lastRegen = performance.now();
       p.health += upgradeMods.regen;
     }
+
     attackCooldown -= 1;
     immunityFrames -= 1;
+
     handleInput();
     updateEnemies();
 
     updateProjectiles();
   }
+
+  if (p.health <= 0 && currentScreen !== "gameOver" /* to prevent reassigning of the clickableBtns variable every single time */) {
+    currentScreen = "gameOver";
+    clickableBtns = [
+      {
+        top: canvas.height * 0.4,
+        bottom: canvas.height * 0.6,
+        left: canvas.width * 0.4,
+        right: canvas.width * 0.6,
+        outlineWidth: 5,
+        outlineColor: "white",
+        color: "black",
+        clickFunction() {
+          location.reload();
+        },
+        text() {
+          text("Game over! Click to restart", canvas.width * 0.5, canvas.height * 0.5, canvas.height * 0.18, { color: "white", center: true, maxWidth: canvas.width * 0.18 });
+        },
+      },
+    ];
+  }
+
+  p.health = Math.min(p.maxHealth, p.health);
 
   draw();
 
