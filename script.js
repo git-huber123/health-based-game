@@ -433,11 +433,10 @@ document.addEventListener("mousemove", (e) => {
 
 document.addEventListener("pointerdown", (e) => {
   mouseDown = true;
-  if (currentScreen === "levelup") {
-    for (const btn of clickableBtns) {
-      if (mouseX >= btn.left && mouseX <= btn.right && mouseY >= btn.top && mouseY <= btn.bottom) {
-        btn.clickFunction();
-      }
+
+  for (const btn of clickableBtns) {
+    if (mouseX >= btn.left && mouseX <= btn.right && mouseY >= btn.top && mouseY <= btn.bottom) {
+      btn.clickFunction();
     }
   }
 });
@@ -496,6 +495,11 @@ function degToRad(deg) {
 
 function radToDeg(rad) {
   return (rad * 180) / Math.PI;
+}
+
+function switchScreen(screen) {
+  currentScreen = screen;
+  // use this in case I want to put more stuff in between switching screens later
 }
 
 function handleInput() {
@@ -630,6 +634,31 @@ function handleInput() {
   if (motionBlurFrames.length > motionBlurCount) {
     motionBlurFrames.pop();
   }
+
+  if (keys.escape && currentScreen === "game") {
+    switchScreen("pause");
+    clickableBtns = [
+      {
+        top: canvas.height * 0.4,
+        bottom: canvas.height * 0.6,
+        left: canvas.width * 0.4,
+        right: canvas.width * 0.6,
+        outlineWidth: 5,
+        outlineColor: "white",
+        color: "black",
+        clickFunction() {
+          switchScreen("game");
+          clickableBtns = [];
+        },
+        text() {
+          text("Back to Game", canvas.width * 0.5, canvas.height * 0.5, canvas.height * 0.18, { color: "white", center: true, maxWidth: canvas.width * 0.18 });
+        },
+      },
+    ];
+  }
+  if (keys.escape && currentScreen === "levelup") {
+    switchScreen("game");
+  }
 }
 
 function drawTile(x, y, color) {
@@ -698,20 +727,16 @@ function draw() {
       text(choice.name, cx, sy, 10, { color: "white", maxWidth: widthPer - 30, center: true });
       //text("Buy for " + choice.cost[choice.level + 1], cx, sy + rad + padding / 2);
     }
-
-    for (let i = 0; i < clickableBtns.length; i++) {
-      const btn = clickableBtns[i];
-      const x = padding + (widthPer + padding) * i;
-      const rad = widthPer / 2;
-      const cx = x + widthPer / 2;
-      const sy = padding + rad;
-      rect(btn.left, btn.top, btn.right - btn.left, btn.bottom - btn.top, btn.color, btn.outlineWidth, btn.outlineColor);
-      text("Buy for " + btn.choice.getCost() + " max health points", cx, sy + rad + padding / 2, (btn.bottom - btn.top) * (5 / 6), {
-        color: "black",
-        center: true,
-        maxWidth: (btn.right - btn.left) * (5 / 6),
-      });
-    }
+  }
+  for (let i = 0; i < clickableBtns.length; i++) {
+    const btn = clickableBtns[i];
+    rect(btn.left, btn.top, btn.right - btn.left, btn.bottom - btn.top, btn.color, btn.outlineWidth, btn.outlineColor);
+    btn.text();
+    // text("Buy for " + btn.choice.getCost() + " max health points", cx, sy + rad + padding / 2, (btn.bottom - btn.top) * (5 / 6), {
+    //   color: "black",
+    //   center: true,
+    //   maxWidth: (btn.right - btn.left) * (5 / 6),
+    // });
   }
 }
 
@@ -820,6 +845,11 @@ function updateProjectiles() {
       }
     }
 
+    if (checkCollisions(proj.x, proj.y, proj.radius / tileSize)) {
+      projectiles.splice(i, 1);
+      continue;
+    }
+
     if (proj.hits <= 0 || !inBounds(proj.x, proj.y)) projectiles.splice(i, 1);
   }
 }
@@ -852,7 +882,7 @@ function loop() {
   if (currentScreen === "game") {
     if (performance.now() - lastRegen > 1000) {
       lastRegen = performance.now();
-      health += upgradeMods.regen;
+      p.health += upgradeMods.regen;
     }
     attackCooldown -= 1;
     immunityFrames -= 1;
@@ -903,8 +933,16 @@ function loop() {
           const buy = confirm(`Are you sure you want to buy ${choice.name} for ${choice.getCost()} health points?`);
           if (!buy) return;
           choice.buy();
-          currentScreen = "game";
+          switchScreen("game");
           mouseDown = false;
+          clickableBtns = [];
+        },
+        text() {
+          text("Buy for " + this.choice.getCost() + " max health points", cx, sy + rad + padding / 2, (this.bottom - this.top) * (5 / 6), {
+            color: "black",
+            center: true,
+            maxWidth: (this.right - this.left) * (5 / 6),
+          });
         },
         choice,
       };
@@ -912,6 +950,22 @@ function loop() {
       btn.bottom = btn.top + padding;
       clickableBtns.push(btn);
     }
+
+    clickableBtns.push({
+      left: canvas.width * 0.4,
+      right: canvas.width * 0.6,
+      top: canvas.height * 0.02,
+      bottom: canvas.height * 0.12,
+      color: "black",
+      outlineWidth: 5,
+      outlineColor: "black",
+      clickFunction() {
+        switchScreen("game");
+      },
+      text() {
+        text("Back to Game", canvas.width / 2, canvas.height * 0.085, canvas.height * 0.04, { color: "white", center: true, maxWidth: canvas.width * 0.16 });
+      },
+    });
   }
 
   requestAnimationFrame(loop);
