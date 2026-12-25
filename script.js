@@ -4,7 +4,7 @@ function rect(sx, sy, w, h, col = "rgba(0, 0, 0, 0)", swidth = 0, scol = "black"
   ctx.rect(sx, sy, w, h);
   ctx.fillStyle = col;
   ctx.fill();
-  if (swidth < 1) return;
+  if (swidth <= 0) return;
   ctx.lineWidth = swidth;
   ctx.strokeStyle = scol;
   ctx.stroke();
@@ -19,7 +19,22 @@ function circle(x, y, radius, color = "rgb(255, 255, 255)", swidth = 0, scol = "
     ctx.fill();
   }
 
-  if (swidth < 1) return;
+  if (swidth <= 0) return;
+  ctx.lineWidth = swidth;
+  ctx.strokeStyle = scol;
+  ctx.stroke();
+}
+
+function arc(x, y, radius, startAngle, endAngle, color = "rgb(255, 255, 255)", swidth = 0, scol = "black") {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, startAngle, endAngle);
+
+  if (color) {
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  if (swidth <= 0) return;
   ctx.lineWidth = swidth;
   ctx.strokeStyle = scol;
   ctx.stroke();
@@ -163,10 +178,14 @@ const enemyTypes = {
     health: 14,
     damage: 3,
     color: rgba(255, 255, 255, 0.1),
-    speed: baseSpeed - 0.03,
+    speed: baseSpeed - 0.01,
     xp: 14,
   },
 };
+
+for (const [k, v] of Object.entries(enemyTypes)) {
+  enemyTypes[k].maxHealth = v.health;
+}
 
 class Enemy {
   constructor(x, y, type = null) {
@@ -296,6 +315,7 @@ for (let i = 0; i < enemyCount; i++) {
 }
 
 const p = new Player(rowCount / 2, colCount / 2, 100, 100, []);
+let displayHealth = p.health;
 
 let cameraX = p.x;
 let cameraY = p.y;
@@ -366,7 +386,7 @@ const levelUpOptions = [
   {
     req: 1,
     name: "Aura",
-    effect: [0, 0.2, 0.5, 1.2, 2.5, 5, 8],
+    effect: [0, 0.02, 0.09, 0.15, 0.2, 0.3, 0.45],
     cost: [0, 5, 12, 20, 33, 50, 80],
     level: 0,
     id: "aura",
@@ -399,17 +419,20 @@ for (const option of levelUpOptions) {
     if (this.level < this.effect.length - 1) return p.maxHealth > this.cost[this.level + 1];
     return false;
   };
+  option.isMaxLevel = function () {
+    return this.level < this.effect.length - 1;
+  };
   option.getCost = function () {
-    return !this.canBuy() ? "Max Level" : this.cost[this.level + 1];
+    return !this.isMaxLevel() ? "Max Level" : this.cost[this.level + 1];
   };
   option.getCurrentEffect = function () {
     return this.effect[this.level];
   };
   option.getNextEffect = function () {
-    return !this.canBuy() ? "Max Level" : this.effect[this.level + 1];
+    return !this.isMaxLevel() ? "Max Level" : this.effect[this.level + 1];
   };
   option.getLevel = function () {
-    return !this.canBuy() ? "Max Level" : this.level;
+    return !this.isMaxLevel() ? "Max Level" : this.level;
   };
   option.buy = function () {
     if (this.canBuy()) {
@@ -737,6 +760,8 @@ function draw() {
     circle(x + shadowOffset, y + shadowOffset, tileSize * 0.45, rgba(0, 0, 0, 0.35));
 
     circle(x, y, tileSize / 2, e.color);
+
+    if (e.maxHealth !== e.health) arc(x, y, (tileSize / 2) * 1.05, 0, Math.PI * 2 * (e.health / e.maxHealth), null, 3, "white");
   }
 
   for (const p of projectiles) {
@@ -760,7 +785,25 @@ function draw() {
   }
   circle(px, py, tileSize / 2, rgba(194, 16, 16, 1), 3, rgba(0, 0, 0, 0.5));
 
-  circle(px, py, tileSize * 1.5, transparent, (convertEffectToLvl("aura", upgradeMods.aura) * tileSize) / 4, rgba(148, 0, 211, 0.6));
+  const auraLvl = convertEffectToLvl("aura", upgradeMods.aura);
+
+  if (auraLvl > 0) {
+    // ai written
+    const rOuter = tileSize * 1.7 * (1 + Math.sin(performance.now() * 0.006) * 0.04);
+    const rInner = rOuter * Math.max(0.25, 0.88 - auraLvl * 0.1);
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    const grad = ctx.createRadialGradient(px, py, rInner, px, py, rOuter);
+    grad.addColorStop(0, "transparent");
+    grad.addColorStop(0.5, rgba(160, 40, 230, 0.35 + auraLvl * 0.07));
+    grad.addColorStop(0.8, rgba(220, 120, 255, 0.85));
+    grad.addColorStop(1, "transparent");
+
+    circle(px, py, rOuter, grad);
+    ctx.restore();
+  }
 
   if (immunityFrames >= 0) {
     circle(px, py, tileSize / 2 + tileSize / 4, rgba(173, 216, 230, (immunityFrames + 60) / (immunityFramesDefault + 60)));
@@ -772,7 +815,9 @@ function draw() {
   const padding = 15;
   const total = canvas.width - padding * 2 - border * 2; // 15 px of padding + border on both sides
   const height = canvas.height / 40; // 2.5% of the vertical space
+
   rect(padding, canvas.height - height - border - padding, total + border * 2, height + border * 2, "black");
+  rect(padding + border, canvas.height - height - padding, Math.floor(total * (displayHealth / p.maxHealth)), height, rgb(255, 255, 0));
   rect(padding + border, canvas.height - height - padding, Math.floor(total * (p.health / p.maxHealth)), height, "red");
 
   rect(padding, canvas.height - height * 2 - border - padding, total + border * 2, height + border * 2, "black");
@@ -810,19 +855,43 @@ function draw() {
   }
 
   // the mouse
+  // used ai only for the rotation part, since idk how to do that
+  const spinSpeed = 0.004;
+
+  ctx.save();
+  ctx.translate(mouseX, mouseY);
+  ctx.rotate(performance.now() * spinSpeed);
+
   const thickness = canvas.width * 0.0006;
-  const spacing = canvas.width * 0.01;
+  const recoil = Math.max(0, screenShake) * 1.5;
+  const spacing = canvas.width * 0.01 + recoil;
   const size = canvas.width * 0.015;
   const aimColor = "white"; // rgba(0, 255, 68, 0.6);
 
+  ctx.globalCompositeOperation = "difference";
+  rect(-thickness, -spacing / 2 - size, thickness * 2, size, aimColor);
+  rect(-thickness, +spacing / 2, thickness * 2, size, aimColor);
+
+  rect(-spacing / 2 - size, -thickness, size, thickness * 2, aimColor);
+  rect(+spacing / 2, -thickness, size, thickness * 2, aimColor);
+
+  const aimRadius = (spacing - thickness) / 2;
+  const arcWidth = 40;
+
+  ctx.restore();
   ctx.save();
   ctx.globalCompositeOperation = "difference";
-  rect(mouseX - thickness, mouseY - spacing / 2 - size, thickness * 2, size, aimColor);
-  rect(mouseX - thickness, mouseY + spacing / 2, thickness * 2, size, aimColor);
 
-  rect(mouseX - spacing / 2 - size, mouseY - thickness, size, thickness * 2, aimColor);
-  rect(mouseX + spacing / 2, mouseY - thickness, size, thickness * 2, aimColor);
-  circle(mouseX, mouseY, (spacing - thickness) / 2, rgba(0, 0, 0, 0), thickness * 2, aimColor);
+  ctx.translate(mouseX, mouseY);
+  ctx.rotate(performance.now() * spinSpeed);
+
+  for (let i = 0; i < 4; i++) {
+    const angle = degToRad(i * 90) - degToRad(arcWidth) / 2;
+    arc(0, 0, aimRadius + size + thickness, angle, angle + degToRad(arcWidth), null, thickness * 2, aimColor);
+  }
+
+  circle(0, 0, aimRadius, null, thickness * 2, aimColor);
+  circle(0, 0, 2, "white");
   ctx.restore();
 }
 
@@ -900,6 +969,11 @@ function updateEnemies() {
       ) {
         yValid = false;
       }
+    }
+
+    if (upgradeMods.aura > 0 && dx * dx + dy * dy <= 2 * 2) {
+      // ring size is 1.5, player size is 0.5, so 2
+      e.health -= upgradeMods.aura;
     }
 
     if (xValid) e.x += ux;
@@ -1003,6 +1077,9 @@ function loop() {
   realCameraY = cameraY + (realCameraY - cameraY) * 0.2 + (screenShake / tileSize) * (r(0, 2) - 1);
   screenShake *= 0.9;
 
+  //displayHealth = p.health + (p.health - displayHealth) * 0.99;
+  displayHealth = Math.max(displayHealth - 0.3, p.health);
+
   if (currentScreen === "game") {
     if (performance.now() - lastRegen > 1000) {
       lastRegen = performance.now();
@@ -1079,15 +1156,17 @@ function loop() {
             alert("This upgrade is already max level!");
             return;
           }
-          const buy = confirm(`Are you sure you want to buy ${choice.name} for ${choice.getCost()} health points?`);
-          if (!buy) return;
+          // const buy = confirm(`Are you sure you want to buy ${choice.name} for ${choice.getCost()} health points?`);
+          // if (!buy) return;
           choice.buy();
           switchScreen("game");
           mouseDown = false;
           clickableBtns = [];
         },
         text() {
-          text("Buy for " + this.choice.getCost() + " max health points", cx, sy + rad + padding / 2, (this.bottom - this.top) * (5 / 6), {
+          const cost = this.choice.getCost();
+          const content = typeof cost === "string" ? "This upgrade is max level already!" : "Buy for " + this.choice.getCost() + " max health points";
+          text(content, cx, sy + rad + padding / 2, (this.bottom - this.top) * (5 / 6), {
             color: "black",
             center: true,
             maxWidth: (this.right - this.left) * (5 / 6),
