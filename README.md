@@ -4,6 +4,7 @@
 
 | Commit            | Hours Gained | Total Hours | Notes                                                            |
 | ----------------- | ------------ | ----------- | ---------------------------------------------------------------- |
+| Dashing           | 0.6H         | 10.9H       | I had to make like 3 versions so took longer                     |
 | Aura & Mouse Spin | 0.9H         | 10.3H       | The mouse spins nicely, aura looks cool & is effective           |
 | Mouse & Particles | 0.7H         | 9.4H        | Particles are cool, but the mouse is really cool                 |
 | VFX & Aura        | 0.6H         | 8.7H        | The projectiles look insane now!                                 |

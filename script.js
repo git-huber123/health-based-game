@@ -336,6 +336,9 @@ let level = 1;
 
 let currentScreen = "game";
 
+let dashCooldown = 0; // 5 seconds per dash default, starts at 0 obv
+let lastFrame = performance.now();
+
 const motionBlurFrames = [];
 
 let mouse = 0; // 0 degrees
@@ -445,6 +448,8 @@ for (const option of levelUpOptions) {
 }
 
 let screenShake = 0;
+
+const dashStats = { dashing: false, frames: 0 };
 
 const baseDamage = 2;
 let upgradeMods = {
@@ -696,6 +701,28 @@ function handleInput() {
     const avgY = (dirs[0].dir.y + dirs[1].dir.y) / 2; // same thing - positive or negative 1/2
     mx = (avgX * 2) / root2;
     my = (avgY * 2) / root2;
+  }
+
+  if (keys.space && dashCooldown <= 0 && !(mx === 0 && my === 0)) {
+    // commented out because I realized you can just press spacebar and increase the speed
+    // const [px, py] = worldToScreen(p.x, p.y);
+    // const dx = (px - mouseX) / tileSize;
+    // const dy = (py - mouseY) / tileSize;
+    // const d = Math.sqrt(dx * dx + dy * dy);
+    // const ud = 1 / d;
+    // const ux = dx * ud;
+    // const uy = dy * ud;
+    // mx = ux * 50;
+    // my = uy * 50;
+    // console.log(ux, uy, dx, dy);
+    dashCooldown = 5000;
+    dashStats.dashing = true;
+    dashStats.frames = 25;
+  }
+
+  if (dashStats.dashing) {
+    mx *= 3;
+    my *= 3;
   }
 
   const stepSize = 0.02;
@@ -1071,11 +1098,19 @@ function getLevelUpChoices(level) {
 }
 
 function loop() {
+  const dt = performance.now() - lastFrame;
+  lastFrame = performance.now();
+
   cameraX = Math.max(cameraWidth / 2, Math.min(rowCount - cameraWidth / 2, p.x));
   cameraY = Math.max(cameraHeight / 2, Math.min(colCount - cameraHeight / 2, p.y));
   realCameraX = cameraX + (realCameraX - cameraX) * 0.2 + (screenShake / tileSize) * (r(0, 2) - 1);
   realCameraY = cameraY + (realCameraY - cameraY) * 0.2 + (screenShake / tileSize) * (r(0, 2) - 1);
   screenShake *= 0.9;
+
+  dashCooldown -= dt;
+
+  if (dashStats.frames < 0) dashStats.dashing = false;
+  dashStats.frames -= 1;
 
   //displayHealth = p.health + (p.health - displayHealth) * 0.99;
   displayHealth = Math.max(displayHealth - 0.3, p.health);
