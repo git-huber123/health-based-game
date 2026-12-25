@@ -4,6 +4,7 @@
 
 | Commit            | Hours Gained | Total Hours | Notes                                                            |
 | ----------------- | ------------ | ----------- | ---------------------------------------------------------------- |
+| Mouse & Particles | 0.7H         | 9.4H        | Particles are cool, but the mouse is really cool                 |
 | VFX & Aura        | 0.6H         | 8.7H        | The projectiles look insane now!                                 |
 | More Buttons      | 0.4H         | 8.1H        | The pause menu is pretty important, clickableBtns is a cool var! |
 | Swap WASD & Mouse | 0.6H         | 7.7H        | It's better with mouse shooting & WASD movement, IMO             |

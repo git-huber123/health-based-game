@@ -97,6 +97,7 @@ function r(min, max) {
 // necessary vars
 
 const canvas = get("canvas");
+canvas.style.cursor = "none";
 const ctx = canvas.getContext("2d");
 
 const rowCount = 100;
@@ -420,6 +421,8 @@ for (const option of levelUpOptions) {
   };
 }
 
+let screenShake = 0;
+
 const baseDamage = 2;
 let upgradeMods = {
   damage: 0,
@@ -432,7 +435,7 @@ let upgradeMods = {
 let clickableBtns = [];
 
 class Projectile {
-  constructor({ x, y, dy, dx, color, damage, owner, radius = tileSize / 8, speed, hits = 1 }) {
+  constructor({ x, y, dy, dx, color, damage, owner, radius = tileSize / 8, speed, hits = 1, ttl }) {
     this.x = x;
     this.y = y;
     this.dx = dx;
@@ -443,6 +446,10 @@ class Projectile {
     this.radius = radius;
     this.speed = speed;
     this.hits = hits;
+    if (ttl) {
+      this.ttl = ttl;
+    }
+    this.spawned = performance.now();
   }
 }
 
@@ -619,6 +626,8 @@ function handleInput() {
 
       attackCooldown = upgradeMods.attackCooldown;
 
+      screenShake = 6;
+
       projectiles.push(
         new Projectile({
           x: p.x,
@@ -757,6 +766,8 @@ function draw() {
     circle(px, py, tileSize / 2 + tileSize / 4, rgba(173, 216, 230, (immunityFrames + 60) / (immunityFramesDefault + 60)));
   }
 
+  // draw hud
+
   const border = canvas.height / 200; // 10% of the vertical space of the whole bar, 0.5% of the whole canvas height
   const padding = 15;
   const total = canvas.width - padding * 2 - border * 2; // 15 px of padding + border on both sides
@@ -767,6 +778,8 @@ function draw() {
   rect(padding, canvas.height - height * 2 - border - padding, total + border * 2, height + border * 2, "black");
   rect(padding + border, canvas.height - height * 2 - padding, Math.floor(total * (xp / xpReq)), height, "lightblue");
   text("Level: " + level, padding + border, canvas.height - height * 2 - padding, height, { color: "white", invert: true });
+
+  // other screeens (overlayed on top)
 
   if (currentScreen === "levelup") {
     const padding = canvas.width * 0.05;
@@ -795,14 +808,61 @@ function draw() {
     //   maxWidth: (btn.right - btn.left) * (5 / 6),
     // });
   }
+
+  // the mouse
+  const thickness = canvas.width * 0.0006;
+  const spacing = canvas.width * 0.01;
+  const size = canvas.width * 0.015;
+  const aimColor = "white"; // rgba(0, 255, 68, 0.6);
+
+  ctx.save();
+  ctx.globalCompositeOperation = "difference";
+  rect(mouseX - thickness, mouseY - spacing / 2 - size, thickness * 2, size, aimColor);
+  rect(mouseX - thickness, mouseY + spacing / 2, thickness * 2, size, aimColor);
+
+  rect(mouseX - spacing / 2 - size, mouseY - thickness, size, thickness * 2, aimColor);
+  rect(mouseX + spacing / 2, mouseY - thickness, size, thickness * 2, aimColor);
+  circle(mouseX, mouseY, (spacing - thickness) / 2, rgba(0, 0, 0, 0), thickness * 2, aimColor);
+  ctx.restore();
+}
+
+function killEnemy(i) {
+  const e = enemies[i];
+  enemies.splice(i, 1);
+  screenShake = 12;
+  xp += e.xp;
+  spawnParticles(e.x, e.y, e.color, 8, 15);
+}
+
+function spawnParticles(wx, wy, color, min, max) {
+  const count = random(min, max, true);
+  for (let i = 0; i < count; i++) {
+    const dir = random(0, 360);
+    const dx = Math.cos(dir);
+    const dy = Math.sin(dir);
+    projectiles.push(
+      new Projectile({
+        x: wx,
+        y: wy,
+        dx,
+        dy,
+        color,
+        damage: 0,
+        owner: "particle",
+        radius: random(tileSize / 16, tileSize / 4),
+        speed: r(0.1, 0.2),
+        hits: 1,
+        ttl: random(75, 250),
+      }),
+    );
+  }
 }
 
 function updateEnemies() {
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
     if (e.health <= 0) {
-      enemies.splice(i, 1);
-      xp += e.xp;
+      killEnemy(i);
       continue;
     }
     const dx = p.x - e.x;
@@ -907,6 +967,12 @@ function updateProjectiles() {
       continue;
     }
 
+    if (proj.ttl) {
+      if (proj.spawned + proj.ttl < performance.now()) proj.hits = -1; // now it'll get spliced later
+      // what this code is doing is checking if the projectile's spawn time + its time to live is less than the current time, meaning it's "expired"
+      // wrapped in an if(proj.ttl) block because it should be backwards compatible
+    }
+
     if (proj.hits <= 0 || !inBounds(proj.x, proj.y)) projectiles.splice(i, 1);
   }
 }
@@ -933,8 +999,9 @@ function getLevelUpChoices(level) {
 function loop() {
   cameraX = Math.max(cameraWidth / 2, Math.min(rowCount - cameraWidth / 2, p.x));
   cameraY = Math.max(cameraHeight / 2, Math.min(colCount - cameraHeight / 2, p.y));
-  realCameraX = cameraX + (realCameraX - cameraX) * 0.2;
-  realCameraY = cameraY + (realCameraY - cameraY) * 0.2;
+  realCameraX = cameraX + (realCameraX - cameraX) * 0.2 + (screenShake / tileSize) * (r(0, 2) - 1);
+  realCameraY = cameraY + (realCameraY - cameraY) * 0.2 + (screenShake / tileSize) * (r(0, 2) - 1);
+  screenShake *= 0.9;
 
   if (currentScreen === "game") {
     if (performance.now() - lastRegen > 1000) {
@@ -1043,6 +1110,7 @@ function loop() {
       outlineColor: "black",
       clickFunction() {
         switchScreen("game");
+        clickableBtns = [];
       },
       text() {
         text("Back to Game", canvas.width / 2, canvas.height * 0.085, canvas.height * 0.04, { color: "white", center: true, maxWidth: canvas.width * 0.16 });
