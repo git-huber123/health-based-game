@@ -4,6 +4,7 @@
 
 | Commit               | Hours Gained | Total Hours | Notes                                                            |
 | -------------------- | ------------ | ----------- | ---------------------------------------------------------------- |
+| Bomber Enemy         | 0.9H         | 12.2H       | It's a very dramatic explosion imo                               |
 | Spawing & Transition | 0.4H         | 11.3H       | The transition screen is quite useful                            |
 | Dashing              | 0.6H         | 10.9H       | I had to make like 3 versions so took longer                     |
 | Aura & Mouse Spin    | 0.9H         | 10.3H       | The mouse spins nicely, aura looks cool & is effective           |

@@ -164,14 +164,14 @@ const enemyTypes = {
     health: 20,
     damage: 5,
     color: rgb(50, 200, 210),
-    speed: baseSpeed - 0.07,
+    speed: baseSpeed - 0.05,
     xp: 5,
   },
   buff: {
     health: 35,
     damage: 8,
     color: rgb(50, 62, 192),
-    speed: baseSpeed - 0.05,
+    speed: baseSpeed - 0.03,
     xp: 9,
   },
   translucent: {
@@ -180,6 +180,13 @@ const enemyTypes = {
     color: rgba(255, 255, 255, 0.1),
     speed: baseSpeed - 0.01,
     xp: 14,
+  },
+  bomber: {
+    health: 20,
+    damage: 0,
+    color: rgb(250, 156, 28),
+    speed: baseSpeed - 0.02,
+    xp: 50,
   },
 };
 
@@ -192,12 +199,14 @@ class Enemy {
     if (!type) {
       const randomNumber = random(0, 100);
 
-      if (randomNumber < 60) {
+      if (randomNumber < 50) {
         type = "normal";
-      } else if (randomNumber < 90) {
+      } else if (randomNumber < 80) {
         type = "buff";
-      } else if (randomNumber < 100) {
+      } else if (randomNumber < 92) {
         type = "translucent";
+      } else if (randomNumber < 100) {
+        type = "bomber";
       }
     }
     const values = enemyTypes[type];
@@ -206,6 +215,7 @@ class Enemy {
     }
     this.x = x;
     this.y = y;
+    this.type = type;
   }
 }
 
@@ -351,6 +361,43 @@ let immunityFramesDefault = 120;
 
 let levelupChoices = [];
 let gameTransitionStartTime = 0;
+
+let shockwave = {
+  x: 0,
+  y: 0,
+  ttl: 0,
+  originalttl: 0,
+  spawned: 0,
+  color: null,
+  active: false,
+  radius: 0,
+  targetRadius: 0,
+  set({ x, y, ttl, spawned, color, radius = 0, targetRadius }) {
+    this.x = x;
+    this.y = y;
+    this.ttl = ttl;
+    this.originalttl = ttl;
+    this.spawned = spawned;
+    this.color = color;
+    this.active = true;
+    this.radius = radius;
+    this.targetRadius = targetRadius;
+  },
+  reset() {
+    this.x = 0;
+    this.y = 0;
+    this.ttl = 0;
+    this.originalttl = 0;
+    this.spawned = 0;
+    this.color = null;
+    this.active = false;
+    this.radius = 0;
+    this.targetRadius = 0;
+  },
+  update(dt) {
+    this.radius += (this.targetRadius * dt) / this.originalttl;
+  },
+};
 
 const root2 = Math.SQRT2;
 
@@ -843,6 +890,10 @@ function draw() {
     ctx.restore();
   }
 
+  if (shockwave.active) {
+    const [sx, sy] = worldToScreen(shockwave.x, shockwave.y);
+    drawBloomHalo(sx, sy, shockwave.radius * tileSize, shockwave.color);
+  }
   if (immunityFrames >= 0) {
     circle(px, py, tileSize / 2 + tileSize / 4, rgba(173, 216, 230, (immunityFrames + 60) / (immunityFramesDefault + 60)));
   }
@@ -970,6 +1021,58 @@ function spawnParticles(wx, wy, color, min, max) {
   }
 }
 
+function explosion(ox, oy, radius, { shake = true }) {
+  const tiles = [];
+  for (let x = ox - radius; x <= ox + radius; x++) {
+    for (let y = oy - radius; y <= oy + radius; y++) {
+      if (!getTile(Math.round(x), Math.round(y))?.hasHitbox) continue;
+      const dx = x - ox;
+      const dy = y - oy;
+      const sqrDist = dx * dx + dy * dy;
+      if (sqrDist <= radius * radius)
+        tiles.push({
+          dx,
+          dy,
+          x,
+          y,
+          sqrDist,
+        });
+    }
+  }
+
+  for (const tile of tiles) {
+    // write logic here once there are tiles besides borders that have hitboxes
+  }
+
+  for (const e of [...enemies, p]) {
+    const dx = e.x - ox;
+    const dy = e.y - oy;
+    const sqrDist = dx * dx + dy * dy;
+    if (sqrDist <= radius * radius) {
+      const dist = Math.sqrt(sqrDist);
+      const push = radius - dist;
+      const ud = 1 / dist;
+      const ux = dx * ud;
+      const uy = dy * ud;
+      const mx = ux * push;
+      const my = uy * push;
+      const stepSize = 0.1;
+      for (let m = 0; m < push; m += stepSize) {
+        if (!checkCollisions(e.x + stepSize * ux, e.y, 0.5)) {
+          e.x += stepSize * ux;
+        }
+        if (!checkCollisions(e.x, e.y + stepSize * uy, 0.5)) {
+          e.y += stepSize * uy;
+        }
+      }
+
+      e.health -= push * 3;
+    }
+  }
+
+  if (shake) screenShake = radius * radius;
+}
+
 function updateEnemies() {
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
@@ -1012,6 +1115,20 @@ function updateEnemies() {
       ) {
         yValid = false;
       }
+
+      // used ai for this pushing logic, after I failed to write it myself
+      const dx = e.x - ej.x;
+      const dy = e.y - ej.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist > 0 && dist < 1) {
+        const dirX = dx / dist; // unit direction pointing away (-1 to 1)
+        const dirY = dy / dist;
+        const pushAmount = (1 - dist) * 0.5; // half the overlap distance
+
+        if (!checkCollisions(e.x + dirX * pushAmount, e.y, 0.5)) e.x += dirX * pushAmount;
+        if (!checkCollisions(e.x, e.y + dirY * pushAmount, 0.5)) e.y += dirY * pushAmount;
+      }
     }
 
     if (upgradeMods.aura > 0 && dx * dx + dy * dy <= 2 * 2) {
@@ -1035,6 +1152,14 @@ function updateEnemies() {
     ) {
       immunityFrames = immunityFramesDefault;
       p.health -= e.damage;
+    }
+
+    if (e.type === "bomber" && dist < 4) {
+      enemies.splice(i, 1);
+      explosion(e.x, e.y, 6, { damage: true });
+      shockwave.set({ x: e.x, y: e.y, spawned: performance.now(), ttl: 100, color: e.color, targetRadius: 6 });
+      spawnParticles(e.x, e.y, e.color, 12, 20);
+      continue;
     }
   }
 }
@@ -1154,6 +1279,10 @@ function loop() {
     updateProjectiles(true);
   }
 
+  shockwave.ttl -= dt;
+  shockwave.update(dt);
+  if (shockwave.ttl <= 0) shockwave.reset();
+
   if (currentScreen === "gameTransition" && performance.now() - gameTransitionStartTime > 3000) {
     switchScreen("game", false);
   }
@@ -1179,7 +1308,7 @@ function loop() {
     ];
   }
 
-  p.health = Math.min(p.maxHealth, p.health);
+  p.health = Math.round(Math.min(p.maxHealth, p.health));
 
   draw();
 
