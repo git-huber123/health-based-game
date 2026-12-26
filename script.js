@@ -185,7 +185,7 @@ const enemyTypes = {
     health: 20,
     damage: 0,
     color: rgb(250, 156, 28),
-    speed: baseSpeed - 0.02,
+    speed: baseSpeed - 0.04,
     xp: 50,
   },
 };
@@ -216,6 +216,7 @@ class Enemy {
     this.x = x;
     this.y = y;
     this.type = type;
+    this.deathInfo = { giveXP: true };
   }
 }
 
@@ -343,6 +344,7 @@ let xp = 0;
 let xpReq = 25;
 
 let level = 1;
+const maxLevel = 15;
 
 let currentScreen = "game";
 
@@ -511,6 +513,34 @@ let upgradeMods = {
 };
 
 let clickableBtns = [];
+
+const drops = [];
+
+class Drop {
+  constructor({ x, y, health, radius = random(tileSize / 8, tileSize / 4), color }) {
+    this.x = x;
+    this.y = y;
+    this.health = health;
+    this.radius = radius;
+    this.color = color;
+    this.maxRadius = radius + tileSize / 16;
+    this.minRadius = radius - tileSize / 16;
+    this.speed = 0.05;
+    this.dir = this.speed;
+  }
+
+  pulse() {
+    if (this.radius >= this.maxRadius) {
+      this.dir = -1 * this.speed;
+    }
+
+    if (this.radius <= this.minRadius) {
+      this.dir = 1 * this.speed;
+    }
+
+    this.radius += this.dir;
+  }
+}
 
 class Projectile {
   constructor({ x, y, dy, dx, color, damage, owner, radius = tileSize / 8, speed, hits = 1, ttl }) {
@@ -856,6 +886,12 @@ function draw() {
     drawBloomHalo(x, y, p.radius * 2, p.color);
   }
 
+  for (const d of drops) {
+    const [x, y] = worldToScreen(d.x, d.y);
+    circle(x, y, d.radius, d.color);
+    drawBloomHalo(x, y, d.radius * 1.75, d.color);
+  }
+
   const [px, py] = worldToScreen(p.x, p.y);
 
   circle(px + shadowOffset, py + shadowOffset, tileSize * 0.45, rgba(0, 0, 0, 0.35));
@@ -989,12 +1025,17 @@ function draw() {
   ctx.restore();
 }
 
-function killEnemy(i) {
+function killEnemy(i, giveXP = true, doVFX = true, canDropHealth = true) {
   const e = enemies[i];
   enemies.splice(i, 1);
-  screenShake = 12;
-  xp += e.xp;
-  spawnParticles(e.x, e.y, e.color, 8, 15);
+  if (giveXP) xp += e.xp;
+  if (doVFX) {
+    screenShake = 12;
+    spawnParticles(e.x, e.y, e.color, 8, 15);
+  }
+  if (canDropHealth && r(0, 1) < 0.25) {
+    drops.push(new Drop({ x: e.x, y: e.y, health: random(2, 5), color: e.color }));
+  }
 }
 
 function spawnParticles(wx, wy, color, min, max) {
@@ -1067,6 +1108,7 @@ function explosion(ox, oy, radius, { shake = true }) {
       }
 
       e.health -= push * 3;
+      if (e.health <= 0) e.deathInfo.giveXP = false;
     }
   }
 
@@ -1077,7 +1119,7 @@ function updateEnemies() {
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
     if (e.health <= 0) {
-      killEnemy(i);
+      killEnemy(i, e?.deathInfo?.giveXP ?? true);
       continue;
     }
     const dx = p.x - e.x;
@@ -1155,7 +1197,7 @@ function updateEnemies() {
     }
 
     if (e.type === "bomber" && dist < 4) {
-      enemies.splice(i, 1);
+      killEnemy(i, false, false);
       explosion(e.x, e.y, 6, { damage: true });
       shockwave.set({ x: e.x, y: e.y, spawned: performance.now(), ttl: 100, color: e.color, targetRadius: 6 });
       spawnParticles(e.x, e.y, e.color, 12, 20);
@@ -1256,6 +1298,20 @@ function loop() {
 
   //displayHealth = p.health + (p.health - displayHealth) * 0.99;
   displayHealth = Math.max(displayHealth - 0.3, p.health);
+  p.health = Math.round(Math.min(p.maxHealth, p.health) * 100) / 100;
+
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    d.pulse();
+    // reversed from dx and dy to xd and yd to not conflict with other vars here just in case
+    const xd = d.x - p.x;
+    const yd = d.y - p.y;
+    if (xd * xd + yd * yd <= 0.25 + (d.maxRadius / 32) * (d.maxRadius / 32)) {
+      // 0.25 because p radius is 0.5 and 0.5 * 0.5 = 0.25
+      p.maxHealth += d.health;
+      drops.splice(i, 1);
+    }
+  }
 
   if (currentScreen === "game") {
     if (performance.now() - lastRegen > 1000) {
@@ -1272,7 +1328,9 @@ function loop() {
     updateProjectiles();
     timeTillNextSpawn -= dt;
     if (timeTillNextSpawn <= 0) {
-      timeTillNextSpawn = random(10 * 1000, 20 * 1000);
+      // max level is 15, -5, anywhere between 0.25 seconds and 1.25 seconds per spawn at that point
+      const center = 5.5 - level / 3;
+      timeTillNextSpawn = r(center - 0.25, center + 0.75) * 1000;
       spawnEnemy();
     }
   } else {
@@ -1307,8 +1365,6 @@ function loop() {
       },
     ];
   }
-
-  p.health = Math.round(Math.min(p.maxHealth, p.health));
 
   draw();
 

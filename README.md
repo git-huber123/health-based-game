@@ -4,6 +4,7 @@
 
 | Commit               | Hours Gained | Total Hours | Notes                                                            |
 | -------------------- | ------------ | ----------- | ---------------------------------------------------------------- |
+| Health Drops         | 0.7H         | 12.9H       | They look like the XP orbs in Slither.io                         |
 | Bomber Enemy         | 0.9H         | 12.2H       | It's a very dramatic explosion imo                               |
 | Spawing & Transition | 0.4H         | 11.3H       | The transition screen is quite useful                            |
 | Dashing              | 0.6H         | 10.9H       | I had to make like 3 versions so took longer                     |
