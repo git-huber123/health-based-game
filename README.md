@@ -2,13 +2,14 @@
 
 ## Commit Table
 
-| Commit            | Hours Gained | Total Hours | Notes                                                            |
-| ----------------- | ------------ | ----------- | ---------------------------------------------------------------- |
-| Dashing           | 0.6H         | 10.9H       | I had to make like 3 versions so took longer                     |
-| Aura & Mouse Spin | 0.9H         | 10.3H       | The mouse spins nicely, aura looks cool & is effective           |
-| Mouse & Particles | 0.7H         | 9.4H        | Particles are cool, but the mouse is really cool                 |
-| VFX & Aura        | 0.6H         | 8.7H        | The projectiles look insane now!                                 |
-| More Buttons      | 0.4H         | 8.1H        | The pause menu is pretty important, clickableBtns is a cool var! |
-| Swap WASD & Mouse | 0.6H         | 7.7H        | It's better with mouse shooting & WASD movement, IMO             |
-| Upgrades          | 0.5H         | 7.1H        | Pretty good progress, need to make the game loop balanced tho    |
-| Init              | N/A          | 6.6H        | Really need to start this from the first commit                  |
+| Commit               | Hours Gained | Total Hours | Notes                                                            |
+| -------------------- | ------------ | ----------- | ---------------------------------------------------------------- |
+| Spawing & Transition | 0.4H         | 11.3H       | The transition screen is quite useful                            |
+| Dashing              | 0.6H         | 10.9H       | I had to make like 3 versions so took longer                     |
+| Aura & Mouse Spin    | 0.9H         | 10.3H       | The mouse spins nicely, aura looks cool & is effective           |
+| Mouse & Particles    | 0.7H         | 9.4H        | Particles are cool, but the mouse is really cool                 |
+| VFX & Aura           | 0.6H         | 8.7H        | The projectiles look insane now!                                 |
+| More Buttons         | 0.4H         | 8.1H        | The pause menu is pretty important, clickableBtns is a cool var! |
+| Swap WASD & Mouse    | 0.6H         | 7.7H        | It's better with mouse shooting & WASD movement, IMO             |
+| Upgrades             | 0.5H         | 7.1H        | Pretty good progress, need to make the game loop balanced tho    |
+| Init                 | N/A          | 6.6H        | Really need to start this from the first commit                  |

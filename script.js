@@ -330,7 +330,7 @@ const projectiles = [];
 const keys = {};
 
 let xp = 0;
-let xpReq = 15;
+let xpReq = 25;
 
 let level = 1;
 
@@ -350,8 +350,11 @@ let immunityFrames = 0;
 let immunityFramesDefault = 120;
 
 let levelupChoices = [];
+let gameTransitionStartTime = 0;
 
 const root2 = Math.SQRT2;
+
+let timeTillNextSpawn = random(3000, 10000, true); // anywhere between 3 and 10 seconds
 
 const levelUpOptions = [
   {
@@ -442,7 +445,7 @@ for (const option of levelUpOptions) {
       p.maxHealth -= this.getCost();
       this.level += 1;
       upgradeMods[this.id] = this.getCurrentEffect();
-      p.health = Math.max(p.maxHealth, p.health);
+      p.health = Math.min(p.maxHealth, p.health);
     }
   };
 }
@@ -578,7 +581,15 @@ function radToDeg(rad) {
   return (rad * 180) / Math.PI;
 }
 
-function switchScreen(screen) {
+function switchScreen(screen, normalBehaviour = true) {
+  if (normalBehaviour) {
+    if (screen === "game") {
+      currentScreen = "gameTransition";
+      gameTransitionStartTime = performance.now();
+      return;
+    }
+  }
+
   currentScreen = screen;
   // use this in case I want to put more stuff in between switching screens later
 }
@@ -846,6 +857,7 @@ function draw() {
   rect(padding, canvas.height - height - border - padding, total + border * 2, height + border * 2, "black");
   rect(padding + border, canvas.height - height - padding, Math.floor(total * (displayHealth / p.maxHealth)), height, rgb(255, 255, 0));
   rect(padding + border, canvas.height - height - padding, Math.floor(total * (p.health / p.maxHealth)), height, "red");
+  text("Health: " + p.health + " / " + p.maxHealth, padding + border, canvas.height - height * (7 / 8) - padding, height, { color: "white", invert: true });
 
   rect(padding, canvas.height - height * 2 - border - padding, total + border * 2, height + border * 2, "black");
   rect(padding + border, canvas.height - height * 2 - padding, Math.floor(total * (xp / xpReq)), height, "lightblue");
@@ -879,6 +891,10 @@ function draw() {
     //   center: true,
     //   maxWidth: (btn.right - btn.left) * (5 / 6),
     // });
+  }
+
+  if (currentScreen === "gameTransition") {
+    text(Math.ceil(3 - (performance.now() - gameTransitionStartTime) / 1000), canvas.width / 2, canvas.height / 2, canvas.height / 8, { color: "white", invert: true, center: true });
   }
 
   // the mouse
@@ -1023,9 +1039,10 @@ function updateEnemies() {
   }
 }
 
-function updateProjectiles() {
+function updateProjectiles(cosmeticOnly = false) {
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const proj = projectiles[i];
+    if (cosmeticOnly) if (!(proj.owner === "particle" || proj.owner === "cosmetic")) continue;
     proj.x += proj.dx * proj.speed;
     proj.y += proj.dy * proj.speed;
 
@@ -1128,6 +1145,17 @@ function loop() {
     updateEnemies();
 
     updateProjectiles();
+    timeTillNextSpawn -= dt;
+    if (timeTillNextSpawn <= 0) {
+      timeTillNextSpawn = random(10 * 1000, 20 * 1000);
+      spawnEnemy();
+    }
+  } else {
+    updateProjectiles(true);
+  }
+
+  if (currentScreen === "gameTransition" && performance.now() - gameTransitionStartTime > 3000) {
+    switchScreen("game", false);
   }
 
   if (p.health <= 0 && currentScreen !== "gameOver" /* to prevent reassigning of the clickableBtns variable every single time */) {
@@ -1165,7 +1193,7 @@ function loop() {
   if (xp >= xpReq) {
     level += Math.floor(xp / xpReq);
     xp = xp % xpReq;
-    xpReq = Math.floor(xpReq * 1.3); // exponential scaling
+    xpReq = Math.floor(xpReq * 1.4); // exponential scaling
     currentScreen = "levelup";
     levelupChoices = getLevelUpChoices(level);
 
@@ -1235,4 +1263,5 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
+switchScreen("game");
 requestAnimationFrame(loop);
