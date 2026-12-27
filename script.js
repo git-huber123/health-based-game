@@ -290,8 +290,13 @@ function getTile(x, y) {
   if (inBounds(x, y)) return map[y][x];
 }
 
+let cachedBfsX, cachedBfsY; // see below
+
 function setTile(x, y, tile) {
   if (inBounds(x, y)) map[y][x] = tile;
+
+  cachedBfsX = -1; // to force map recalculation
+  // in a try/catch because this is used before cachedBfsX exists and I don't want to fix all of those calls
 }
 
 function updateTile(x, y, k, v) {
@@ -339,8 +344,8 @@ function createRooms(count) {
       x = random(2, rowCount - w - 3, true);
       y = random(2, colCount - h - 3, true);
       let claimed = false;
-      for (let cx = x; cx <= x + w; cx++) {
-        for (let cy = y; cy <= y + h; cy++) {
+      for (let cx = x - 2; cx <= x + w + 2; cx++) {
+        for (let cy = y - 2; cy <= y + h + 2; cy++) {
           if (claimedMap[cx + "," + cy]) claimed = true;
         }
       }
@@ -367,6 +372,11 @@ function createRooms(count) {
     createMapRect(r1.mx, r1.my, r2.mx, r1.my, "background", 1);
     createMapRect(r2.mx, r1.my, r2.mx, r2.my, "background", 1);
   }
+
+  for (const r of rooms) {
+    createMapRect(r.sx - 1, r.sy - 1, r.ex + 1, r.ey + 1, "wall");
+    createMapRect(r.sx, r.sy, r.ex, r.ey, "background");
+  }
 }
 
 createRooms(random(10, 14));
@@ -377,6 +387,7 @@ const enemies = [];
 const p = new Player(rooms[0].mx, rooms[0].my, 100, 100, []);
 
 function checkCollisions(x, y, radius, returnTile = false) {
+  if (!returnTile) radius -= 0.08; // so ppl can fit through small gaps
   const dirs = [
     [-1, -1],
     [0, -1],
@@ -637,6 +648,43 @@ let upgradeMods = {
 let clickableBtns = [];
 
 const drops = [];
+
+function getBfsMap() {
+  const px = Math.floor(p.x);
+  const py = Math.floor(p.y);
+  const tiles = { [`${px},${py}`]: { x: px, y: py, dist: 0 } };
+  const edgeTiles = [{ x: px, y: py, dist: 0 }];
+  const dirs = [
+    { x: 0, y: -1, d: 1 },
+    { x: 0, y: 1, d: 1 },
+    { x: -1, y: 0, d: 1 },
+    { x: 1, y: 0, d: 1 },
+    { x: 1, y: 1, d: root2 },
+    { x: 1, y: -1, d: root2 },
+    { x: -1, y: 1, d: root2 },
+    { x: -1, y: -1, d: root2 },
+  ];
+  while (edgeTiles.length > 0) {
+    const tile = edgeTiles.shift();
+
+    for (const { x, y, d } of dirs) {
+      const tx = tile.x + x;
+      const ty = tile.y + y;
+      if (inBounds(tx, ty) && !getTile(tx, ty)?.hasHitbox && !tiles[`${tx},${ty}`]) {
+        if (x !== 0 && y !== 0) {
+          if (getTile(tx, tile.y)?.hasHitbox || getTile(tile.x, ty)?.hasHitbox) continue;
+        }
+        edgeTiles.push({ x: tx, y: ty, dist: tile.dist + d });
+        tiles[`${tx},${ty}`] = { x: tx, y: ty, dist: tile.dist + d };
+      }
+    }
+  }
+  return tiles;
+}
+
+let cachedBfsMap = getBfsMap();
+cachedBfsX = Math.floor(p.x);
+cachedBfsY = Math.floor(p.y);
 
 class Drop {
   constructor({ x, y, health, radius = random(tileSize / 8, tileSize / 4), color }) {
@@ -1223,18 +1271,58 @@ function explosion(ox, oy, radius, { shake = true }) {
 }
 
 function updateEnemies() {
+  function readBFS(x, y) {
+    return cachedBfsMap[`${x},${y}`];
+  }
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
     if (e.health <= 0) {
       killEnemy(i, e?.deathInfo?.giveXP ?? true);
       continue;
     }
-    const dx = p.x - e.x;
-    const dy = p.y - e.y;
+    if (!readBFS(Math.floor(e.x), Math.floor(e.y))) continue;
+    // const dx = p.x - e.x;
+    // const dy = p.y - e.y;
+    // const dist = Math.sqrt(dx * dx + dy * dy);
+    // const udist = Math.abs(e.speed / dist);
+    // const ux = dx * udist;
+    // const uy = dy * udist;
+
+    const dirs = [
+      [-1, -1],
+      [-1, 0],
+      [-1, 1],
+      [0, -1],
+      [0, 0],
+      [0, 1],
+      [1, -1],
+      [1, 0],
+      [1, 1],
+    ];
+
+    let bestTile = { dist: Infinity };
+    for (const [x, y] of dirs) {
+      if (x !== 0 && y !== 0) {
+        const ex = Math.floor(e.x);
+        const ey = Math.floor(e.y);
+        if (getTile(ex + x, ey)?.hasHitbox || getTile(ex, ey + y)?.hasHitbox) continue;
+      }
+      const tile = readBFS(Math.floor(e.x) + x, Math.floor(e.y) + y);
+      if (!tile) continue;
+      if (tile.dist < bestTile.dist) {
+        bestTile = structuredClone(tile);
+        bestTile.x += 0.5;
+        bestTile.y += 0.5;
+      }
+    }
+
+    const dx = (bestTile.x ?? p.x) - e.x;
+    const dy = (bestTile.y ?? p.y) - e.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
     const udist = Math.abs(e.speed / dist);
     const ux = dx * udist;
     const uy = dy * udist;
+
     let xValid = true;
     let yValid = true;
     for (let j = 0; j < enemies.length; j++) {
@@ -1306,7 +1394,10 @@ function updateEnemies() {
       p.health -= e.damage;
     }
 
-    if (e.type === "bomber" && dist < 4) {
+    const pdx = p.x - e.x;
+    const pdy = p.y - e.y;
+    const playerDist = Math.sqrt(pdx * pdx + pdy * pdy);
+    if (e.type === "bomber" && playerDist < 4) {
       killEnemy(i, false, false);
       explosion(e.x, e.y, 6, { damage: true });
       shockwaves.push(new Shockwave({ x: e.x, y: e.y, spawned: performance.now(), ttl: 100, color: e.color, targetRadius: 6 }));
@@ -1316,18 +1407,18 @@ function updateEnemies() {
     if (e.type === "shooter") {
       e.currentCooldown -= 1;
       if (e.currentCooldown <= 0) {
-        if (dist < 7) {
+        if (playerDist < 7) {
           // undo movement, basically stopping it in place
           if (xValid) e.x -= ux;
           if (yValid) e.y -= uy;
         }
-        if (dist < 14) {
+        if (playerDist < 14) {
           projectiles.push(
             new Projectile({
               x: e.x,
               y: e.y,
-              dx: (dx * 1) / dist,
-              dy: (dy * 1) / dist,
+              dx: (pdx * 1) / playerDist,
+              dy: (pdy * 1) / playerDist,
               color: e.color,
               damage: random(3, 5),
               owner: "enemy",
@@ -1471,6 +1562,12 @@ function loop() {
     if (performance.now() - lastRegen > 1000) {
       lastRegen = performance.now();
       p.health += upgradeMods.regen;
+    }
+
+    if (cachedBfsX !== Math.floor(p.x) || cachedBfsY !== Math.floor(p.y)) {
+      cachedBfsX = Math.floor(p.x);
+      cachedBfsY = Math.floor(p.y);
+      cachedBfsMap = getBfsMap();
     }
 
     attackCooldown -= 1;
