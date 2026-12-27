@@ -364,17 +364,10 @@ let immunityFramesDefault = 120;
 let levelupChoices = [];
 let gameTransitionStartTime = 0;
 
-let shockwave = {
-  x: 0,
-  y: 0,
-  ttl: 0,
-  originalttl: 0,
-  spawned: 0,
-  color: null,
-  active: false,
-  radius: 0,
-  targetRadius: 0,
-  set({ x, y, ttl, spawned, color, radius = 0, targetRadius }) {
+let shockwaves = [];
+
+class Shockwave {
+  constructor({ x, y, ttl, spawned, color, radius = 0, targetRadius }) {
     this.x = x;
     this.y = y;
     this.ttl = ttl;
@@ -384,22 +377,34 @@ let shockwave = {
     this.active = true;
     this.radius = radius;
     this.targetRadius = targetRadius;
-  },
-  reset() {
-    this.x = 0;
-    this.y = 0;
-    this.ttl = 0;
-    this.originalttl = 0;
-    this.spawned = 0;
-    this.color = null;
-    this.active = false;
-    this.radius = 0;
-    this.targetRadius = 0;
-  },
+  }
+  // these are remnants from when shockwave was a singular variable
+  // set({ x, y, ttl, spawned, color, radius = 0, targetRadius }) {
+  //   this.x = x;
+  //   this.y = y;
+  //   this.ttl = ttl;
+  //   this.originalttl = ttl;
+  //   this.spawned = spawned;
+  //   this.color = color;
+  //   this.active = true;
+  //   this.radius = radius;
+  //   this.targetRadius = targetRadius;
+  // }
+  // reset() {
+  //   this.x = 0;
+  //   this.y = 0;
+  //   this.ttl = 0;
+  //   this.originalttl = 0;
+  //   this.spawned = 0;
+  //   this.color = null;
+  //   this.active = false;
+  //   this.radius = 0;
+  //   this.targetRadius = 0;
+  // }
   update(dt) {
     this.radius += (this.targetRadius * dt) / this.originalttl;
-  },
-};
+  }
+}
 
 const root2 = Math.SQRT2;
 
@@ -945,10 +950,13 @@ function draw() {
     ctx.restore();
   }
 
-  if (shockwave.active) {
-    const [sx, sy] = worldToScreen(shockwave.x, shockwave.y);
-    drawBloomHalo(sx, sy, shockwave.radius * tileSize, shockwave.color);
+  for (const shockwave of shockwaves) {
+    if (shockwave.active) {
+      const [sx, sy] = worldToScreen(shockwave.x, shockwave.y);
+      drawBloomHalo(sx, sy, shockwave.radius * tileSize, shockwave.color);
+    }
   }
+
   if (immunityFrames >= 0) {
     circle(px, py, tileSize / 2 + tileSize / 4, rgba(173, 216, 230, (immunityFrames + 60) / (immunityFramesDefault + 60)));
   }
@@ -1218,7 +1226,7 @@ function updateEnemies() {
     if (e.type === "bomber" && dist < 4) {
       killEnemy(i, false, false);
       explosion(e.x, e.y, 6, { damage: true });
-      shockwave.set({ x: e.x, y: e.y, spawned: performance.now(), ttl: 100, color: e.color, targetRadius: 6 });
+      shockwaves.push(new Shockwave({ x: e.x, y: e.y, spawned: performance.now(), ttl: 100, color: e.color, targetRadius: 6 }));
       spawnParticles(e.x, e.y, e.color, 12, 20);
       continue;
     }
@@ -1296,7 +1304,7 @@ function getLevelUpChoices(level) {
     if (c.req <= level) choices.push(c);
   }
   const shuffled = shuffle(choices);
-  const filtered = shuffled.filter((v) => !v.isMaxLevel());
+  const filtered = shuffled.filter((v) => v.isMaxLevel()); // because isMaxLevel(\) is inverted
   return [filtered[0] || shuffled[0], filtered[1] || shuffled[1], filtered[2] || shuffled[2]];
   // used ai for this shuffling algorithm
 }
@@ -1327,16 +1335,18 @@ function loop() {
     const xd = d.x - p.x;
     const yd = d.y - p.y;
     const dist = xd * xd + yd * yd;
-    if (dist <= 0.25 + (d.maxRadius / 32) * (d.maxRadius / 32)) {
+    if (dist <= (0.5 + d.maxRadius / tileSize) * (0.5 + d.maxRadius / tileSize)) {
       // 0.25 because p radius is 0.5 and 0.5 * 0.5 = 0.25
       p.maxHealth += d.health;
       drops.splice(i, 1);
+      continue;
     }
 
-    if (dist > 0 && dist <= upgradeMods.magnetDist * tileSize && currentScreen === "game") {
-      const pull = -Math.log(Math.max(0.05, dist / (upgradeMods.magnetDist * tileSize))) * 0.04; // used ai for this math
-      const dx = (p.x - d.x) / dist;
-      const dy = (p.y - d.y) / dist;
+    if (dist > 0 && dist <= upgradeMods.magnetDist * upgradeMods.magnetDist && currentScreen === "game") {
+      const sqrdist = Math.sqrt(dist);
+      const pull = -Math.log(Math.max(0.05, sqrdist / upgradeMods.magnetDist)) * 0.04; // used ai for this math
+      const dx = (p.x - d.x) / sqrdist;
+      const dy = (p.y - d.y) / sqrdist;
       d.x += dx * pull;
       d.y += dy * pull;
     }
@@ -1370,9 +1380,12 @@ function loop() {
     updateProjectiles(true);
   }
 
-  shockwave.ttl -= dt;
-  shockwave.update(dt);
-  if (shockwave.ttl <= 0) shockwave.reset();
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const shockwave = shockwaves[i];
+    shockwave.ttl -= dt;
+    shockwave.update(dt);
+    if (shockwave.ttl <= 0) shockwaves.splice(i, 1);
+  }
 
   if (currentScreen === "gameTransition" && performance.now() - gameTransitionStartTime > 3000) {
     switchScreen("game", false);
