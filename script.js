@@ -134,16 +134,19 @@ const tileTypes = {
     hasHitbox: false,
     breakable: false,
     name: "background",
+    hp: 0,
   },
   border: {
     hasHitbox: true,
     breakable: false,
     name: "border",
+    hp: 0,
   },
   wall: {
     hasHitbox: true,
     breakable: true,
     name: "wall",
+    hp: 10,
   },
 };
 
@@ -291,6 +294,10 @@ function setTile(x, y, tile) {
   if (inBounds(x, y)) map[y][x] = tile;
 }
 
+function updateTile(x, y, k, v) {
+  if (inBounds(x, y)) map[y][x][k] = v;
+}
+
 function worldToScreen(x, y) {
   return [(x - realCameraX + cameraWidth / 2) * tileSize, (y - realCameraY + cameraHeight / 2) * tileSize];
 }
@@ -307,7 +314,9 @@ for (let i = 0; i < colCount; i++) {
   map.push(arr);
 }
 
-function createMapRect(sx, sy, ex, ey, tileType) {
+function createMapRect(sx, sy, ex, ey, tileType, padding = 0) {
+  [sx, ex] = [Math.min(sx, ex) - padding, Math.max(sx, ex) + padding];
+  [sy, ey] = [Math.min(sy, ey) - padding, Math.max(sy, ey) + padding];
   for (let x = sx; x <= ex; x++) {
     for (let y = sy; y <= ey; y++) {
       setTile(x, y, new Tile(x, y, tileTypes[tileType]));
@@ -316,12 +325,96 @@ function createMapRect(sx, sy, ex, ey, tileType) {
 }
 
 createMapRect(0, 0, rowCount, colCount, "border");
-createMapRect(1, 1, rowCount - 2, colCount - 2, "background");
+createMapRect(1, 1, rowCount - 2, colCount - 2, "wall");
 
-const enemyCount = random(70, 115);
+const rooms = [];
+
+function createRooms(count) {
+  const claimedMap = {};
+  for (let i = 0; i < count; i++) {
+    let x, y, w, h;
+    for (let j = 0; j < 100; j++) {
+      w = random(8, 16, true);
+      h = random(8, 16, true);
+      x = random(2, rowCount - w - 3, true);
+      y = random(2, colCount - h - 3, true);
+      let claimed = false;
+      for (let cx = x; cx <= x + w; cx++) {
+        for (let cy = y; cy <= y + h; cy++) {
+          if (claimedMap[cx + "," + cy]) claimed = true;
+        }
+      }
+
+      if (!claimed) {
+        for (let cx = x; cx <= x + w; cx++) {
+          for (let cy = y; cy <= y + h; cy++) {
+            claimedMap[cx + "," + cy] = "yea";
+          }
+        }
+        break;
+      }
+    }
+    rooms.push({ sx: x, sy: y, ex: x + w, ey: y + h, mx: Math.round(x + w / 2), my: Math.round(y + h / 2) });
+  }
+
+  for (const r of rooms) {
+    createMapRect(r.sx, r.sy, r.ex, r.ey, "background");
+  }
+
+  for (let i = 0; i < rooms.length - 1; i++) {
+    const r1 = rooms[i];
+    const r2 = rooms[i + 1];
+    createMapRect(r1.mx, r1.my, r2.mx, r1.my, "background", 1);
+    createMapRect(r2.mx, r1.my, r2.mx, r2.my, "background", 1);
+  }
+}
+
+createRooms(random(10, 14));
+
+const enemyCount = random(50, 75);
 const enemies = [];
 
-const p = new Player(rowCount / 2, colCount / 2, 100, 100, []);
+const p = new Player(rooms[0].mx, rooms[0].my, 100, 100, []);
+
+function checkCollisions(x, y, radius, returnTile = false) {
+  const dirs = [
+    [-1, -1],
+    [0, -1],
+    [1, -1],
+    [-1, 0],
+    [0, 0],
+    [1, 0],
+    [-1, 1],
+    [0, 1],
+    [1, 1],
+  ];
+  const sqx = Math.floor(x);
+  const sqy = Math.floor(y);
+
+  for (const [dirX, dirY] of dirs) {
+    if (inBounds(sqx + dirX, sqy + dirY) && getTile(sqx + dirX, sqy + dirY).hasHitbox) {
+      const rx = sqx + dirX;
+      const ry = sqy + dirY;
+      const closestXToCenter = Math.max(rx, Math.min(rx + 1, x));
+      const closestYToCenter = Math.max(ry, Math.min(ry + 1, y));
+
+      // now that we have the closest point on the rectangle to the center point of the circle, check if the radius is less than the distance from the center point to the closest point
+      // dist(p1, p2) < radius
+      // dist is just sqrt of distance x squared + distance y squared
+      // so sqrt(distanceX squared + distance y squared) <= radius
+      // square both sides
+      // distanceX sq + distY sq <= rad sq is yes or no for collisions
+      // this was just my thought process so I don't mess this up
+      const dx = x - closestXToCenter;
+      const dy = y - closestYToCenter;
+      if (dx * dx + dy * dy < radius * radius) {
+        if (returnTile) return getTile(sqx + dirX, sqy + dirY);
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 function spawnEnemy(minDist = 0) {
   let x = random(1, rowCount - 2);
@@ -329,7 +422,7 @@ function spawnEnemy(minDist = 0) {
   for (let i = 0; i < 100; i++) {
     const dx = x - p.x;
     const dy = y - p.y;
-    if (!getTile(x, y).hasHitbox && dx * dx + dy * dy >= minDist * minDist) break;
+    if (!getTile(x, y).hasHitbox && dx * dx + dy * dy >= minDist * minDist && !checkCollisions(x, y, 0.5)) break;
     x = random(1, rowCount - 2);
     y = random(1, colCount - 2);
   }
@@ -634,43 +727,6 @@ document.addEventListener("pointerdown", (e) => {
 document.addEventListener("pointerup", () => {
   mouseDown = false;
 });
-
-function checkCollisions(x, y, radius) {
-  const dirs = [
-    [-1, -1],
-    [0, -1],
-    [1, -1],
-    [-1, 0],
-    [0, 0],
-    [1, 0],
-    [-1, 1],
-    [0, 1],
-    [1, 1],
-  ];
-  const sqx = Math.floor(x);
-  const sqy = Math.floor(y);
-
-  for (const [dirX, dirY] of dirs) {
-    if (inBounds(sqx + dirX, sqy + dirY) && getTile(sqx + dirX, sqy + dirY).hasHitbox) {
-      const rx = sqx + dirX;
-      const ry = sqy + dirY;
-      const closestXToCenter = Math.max(rx, Math.min(rx + 1, x));
-      const closestYToCenter = Math.max(ry, Math.min(ry + 1, y));
-
-      // now that we have the closest point on the rectangle to the center point of the circle, check if the radius is less than the distance from the center point to the closest point
-      // dist(p1, p2) < radius
-      // dist is just sqrt of distance x squared + distance y squared
-      // so sqrt(distanceX squared + distance y squared) <= radius
-      // square both sides
-      // distanceX sq + distY sq <= rad sq is yes or no for collisions
-      // this was just my thought process so I don't mess this up
-      const dx = x - closestXToCenter;
-      const dy = y - closestYToCenter;
-      if (dx * dx + dy * dy < radius * radius) return true;
-    }
-  }
-  return false;
-}
 
 function checkCircleCollision({ x1, y1, r1, x2, y2, r2 }) {
   const dx = x2 - x1;
@@ -1124,6 +1180,16 @@ function explosion(ox, oy, radius, { shake = true }) {
 
   for (const tile of tiles) {
     // write logic here once there are tiles besides borders that have hitboxes
+    const mapTile = getTile(Math.round(tile.x), Math.round(tile.y));
+    if (!mapTile.breakable) continue;
+    const dist = Math.sqrt(tile.sqrDist);
+    const push = radius - dist;
+    const newHP = mapTile.hp - push * 3;
+    if (newHP > 0) {
+      mapTile.hp = newHP;
+    } else {
+      setTile(mapTile.x, mapTile.y, new Tile(mapTile.x, mapTile.y, tileTypes.background));
+    }
   }
 
   for (const e of [...enemies, p]) {
@@ -1218,6 +1284,9 @@ function updateEnemies() {
       // ring size is 1.5, player size is 0.5, so 2
       e.health -= upgradeMods.aura;
     }
+
+    if (checkCollisions(e.x + ux, e.y, 0.5)) xValid = false;
+    if (checkCollisions(e.x, e.y + uy, 0.5)) yValid = false;
 
     if (xValid) e.x += ux;
     if (yValid) e.y += uy;
@@ -1314,8 +1383,14 @@ function updateProjectiles(cosmeticOnly = false) {
       }
     }
 
-    if (checkCollisions(proj.x, proj.y, proj.radius / tileSize)) {
+    const collisionTile = checkCollisions(proj.x, proj.y, proj.radius / tileSize, true);
+    if (collisionTile) {
       projectiles.splice(i, 1);
+      if (collisionTile.breakable) {
+        collisionTile.hp -= proj.damage;
+        if (collisionTile.hp <= 0) setTile(collisionTile.x, collisionTile.y, new Tile(collisionTile.x, collisionTile.y, tileTypes.background));
+      }
+
       continue;
     }
 

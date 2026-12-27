@@ -4,6 +4,7 @@
 
 | Commit                       | Hours Gained | Total Hours | Notes                                                                                                    |
 | ---------------------------- | ------------ | ----------- | -------------------------------------------------------------------------------------------------------- |
+| Procedurally Gen'd Rooms     | 0.6H         | 14.8H       | I'm going to add a minimap and BFS pathfinding for the enemies next                                      |
 | Shooter Enemy                | 0.3H         | 14.2H       | The enemy shoots things at you, obv. Also made it so enemies don't spawn on the screen later in the game |
 | Bugs & Shockwave Fix         | 0.3H         | 13.9H       | Fixed a few bugs, and turned shockwaves into an array so multiple can exist at once                      |
 | Multishot                    | 0.3H         | 13.6H       | Very cool but also simple feature                                                                        |
