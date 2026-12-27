@@ -446,6 +446,14 @@ const levelUpOptions = [
     level: 0,
     id: "aura",
   },
+  {
+    req: 3,
+    name: "Multi Shot",
+    effect: [1, 2, 3],
+    cost: [0, 20, 50],
+    level: 0,
+    id: "multishot",
+  },
 ];
 
 const cachedEffectSearches = {};
@@ -511,6 +519,7 @@ let upgradeMods = {
   projSpeed: 0,
   attackCooldown: 25,
   magnetDist: 5,
+  multishot: 1,
 };
 
 let clickableBtns = [];
@@ -733,30 +742,39 @@ function handleInput() {
 
     if (mouseDown) {
       const [px, py] = worldToScreen(p.x, p.y);
-      const dx = mouseX - px;
-      const dy = mouseY - py;
+      const offsets = [[0], [-10, 10], [-20, 0, 20]]; // angle offsets for each level
+      const originaldx = mouseX - px;
+      const originaldy = mouseY - py;
+      const originaldist = Math.sqrt(originaldx * originaldx + originaldy * originaldy);
+      for (let i = 0; i < upgradeMods.multishot; i++) {
+        const angle = degToRad(mouse + offsets[upgradeMods.multishot - 1][i]);
+        const ux = Math.cos(angle);
+        const uy = Math.sin(angle);
+        // const dx = mouseX - px;
+        // const dy = mouseY - py;
 
-      const d = Math.sqrt(dx * dx + dy * dy);
-      const ud = 1 / d;
-      const ux = dx * ud;
-      const uy = dy * ud;
+        // const d = Math.sqrt(dx * dx + dy * dy);
+        // const ud = 1 / d;
+        // const ux = dx * ud;
+        // const uy = dy * ud;
 
-      attackCooldown = upgradeMods.attackCooldown;
+        attackCooldown = upgradeMods.attackCooldown;
 
-      screenShake = 6;
+        screenShake = 6;
 
-      projectiles.push(
-        new Projectile({
-          x: p.x,
-          y: p.y,
-          dx: ux,
-          dy: uy,
-          color: `hsl(${random(0, 360)}, 100%, 50%)`,
-          damage: baseDamage + upgradeMods.damage,
-          owner: "player",
-          speed: (baseSpeed + upgradeMods.projSpeed) * 2,
-        }),
-      );
+        projectiles.push(
+          new Projectile({
+            x: p.x,
+            y: p.y,
+            dx: ux,
+            dy: uy,
+            color: `hsl(${random(0, 360)}, 100%, 50%)`,
+            damage: baseDamage + upgradeMods.damage,
+            owner: "player",
+            speed: (baseSpeed + upgradeMods.projSpeed) * 2,
+          }),
+        );
+      }
     }
   }
 
@@ -1278,7 +1296,8 @@ function getLevelUpChoices(level) {
     if (c.req <= level) choices.push(c);
   }
   const shuffled = shuffle(choices);
-  return [shuffled[0], shuffled[1], shuffled[2]];
+  const filtered = shuffled.filter((v) => !v.isMaxLevel());
+  return [filtered[0] || shuffled[0], filtered[1] || shuffled[1], filtered[2] || shuffled[2]];
   // used ai for this shuffling algorithm
 }
 

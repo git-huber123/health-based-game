@@ -4,6 +4,7 @@
 
 | Commit                       | Hours Gained | Total Hours | Notes                                                               |
 | ---------------------------- | ------------ | ----------- | ------------------------------------------------------------------- |
+| Multishot                    | 0.3H         | 13.6H       | Very cool but also simple feature                                   |
 | Magnetism & Good Spawn Rates | 0.4H         | 13.3H       | Orbs go towards you, and spawn rates react to the # of enemies left |
 | Health Drops                 | 0.7H         | 12.9H       | They look like the XP orbs in Slither.io                            |
 | Bomber Enemy                 | 0.9H         | 12.2H       | It's a very dramatic explosion imo                                  |
