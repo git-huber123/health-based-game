@@ -510,6 +510,7 @@ let upgradeMods = {
   regen: 0,
   projSpeed: 0,
   attackCooldown: 25,
+  magnetDist: 5,
 };
 
 let clickableBtns = [];
@@ -1108,7 +1109,7 @@ function explosion(ox, oy, radius, { shake = true }) {
       }
 
       e.health -= push * 3;
-      if (e.health <= 0) e.deathInfo.giveXP = false;
+      if (e.health <= 0 && !(e instanceof Player)) e.deathInfo.giveXP = false;
     }
   }
 
@@ -1306,10 +1307,19 @@ function loop() {
     // reversed from dx and dy to xd and yd to not conflict with other vars here just in case
     const xd = d.x - p.x;
     const yd = d.y - p.y;
-    if (xd * xd + yd * yd <= 0.25 + (d.maxRadius / 32) * (d.maxRadius / 32)) {
+    const dist = xd * xd + yd * yd;
+    if (dist <= 0.25 + (d.maxRadius / 32) * (d.maxRadius / 32)) {
       // 0.25 because p radius is 0.5 and 0.5 * 0.5 = 0.25
       p.maxHealth += d.health;
       drops.splice(i, 1);
+    }
+
+    if (dist > 0 && dist <= upgradeMods.magnetDist * tileSize && currentScreen === "game") {
+      const pull = -Math.log(Math.max(0.05, dist / (upgradeMods.magnetDist * tileSize))) * 0.04; // used ai for this math
+      const dx = (p.x - d.x) / dist;
+      const dy = (p.y - d.y) / dist;
+      d.x += dx * pull;
+      d.y += dy * pull;
     }
   }
 
@@ -1330,7 +1340,11 @@ function loop() {
     if (timeTillNextSpawn <= 0) {
       // max level is 15, -5, anywhere between 0.25 seconds and 1.25 seconds per spawn at that point
       const center = 5.5 - level / 3;
-      timeTillNextSpawn = r(center - 0.25, center + 0.75) * 1000;
+      if (enemies.length > 25) {
+        timeTillNextSpawn = r(center - 0.25, center + 0.75) * 1000 * Math.min(Math.max(0.5, enemies.length / enemyCount), 1);
+      } else {
+        timeTillNextSpawn = 1;
+      }
       spawnEnemy();
     }
   } else {
