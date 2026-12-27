@@ -176,9 +176,9 @@ const enemyTypes = {
   },
   translucent: {
     health: 14,
-    damage: 3,
+    damage: 12,
     color: rgba(255, 255, 255, 0.1),
-    speed: baseSpeed - 0.01,
+    speed: baseSpeed - 0.015,
     xp: 14,
   },
   bomber: {
@@ -187,6 +187,13 @@ const enemyTypes = {
     color: rgb(250, 156, 28),
     speed: baseSpeed - 0.04,
     xp: 50,
+  },
+  shooter: {
+    health: 22,
+    damage: 5,
+    color: rgb(234, 0, 255),
+    speed: baseSpeed - 0.04,
+    xp: 12,
   },
 };
 
@@ -199,14 +206,18 @@ class Enemy {
     if (!type) {
       const randomNumber = random(0, 100);
 
-      if (randomNumber < 50) {
+      if (randomNumber < 45) {
         type = "normal";
-      } else if (randomNumber < 80) {
+      } else if (randomNumber < 72) {
         type = "buff";
-      } else if (randomNumber < 92) {
+      } else if (randomNumber < 84) {
         type = "translucent";
-      } else if (randomNumber < 100) {
+      } else if (randomNumber < 92) {
         type = "bomber";
+      } else if (randomNumber < 100) {
+        type = "shooter";
+        this.cooldown = random(60, 120);
+        this.currentCooldown = 0;
       }
     }
     const values = enemyTypes[type];
@@ -310,11 +321,15 @@ createMapRect(1, 1, rowCount - 2, colCount - 2, "background");
 const enemyCount = random(70, 115);
 const enemies = [];
 
-function spawnEnemy() {
+const p = new Player(rowCount / 2, colCount / 2, 100, 100, []);
+
+function spawnEnemy(minDist = 0) {
   let x = random(1, rowCount - 2);
   let y = random(1, colCount - 2);
   for (let i = 0; i < 100; i++) {
-    if (!getTile(x, y).hasHitbox) break;
+    const dx = x - p.x;
+    const dy = y - p.y;
+    if (!getTile(x, y).hasHitbox && dx * dx + dy * dy >= minDist * minDist) break;
     x = random(1, rowCount - 2);
     y = random(1, colCount - 2);
   }
@@ -322,10 +337,9 @@ function spawnEnemy() {
 }
 
 for (let i = 0; i < enemyCount; i++) {
-  spawnEnemy();
+  spawnEnemy(5);
 }
 
-const p = new Player(rowCount / 2, colCount / 2, 100, 100, []);
 let displayHealth = p.health;
 
 let cameraX = p.x;
@@ -1230,6 +1244,32 @@ function updateEnemies() {
       spawnParticles(e.x, e.y, e.color, 12, 20);
       continue;
     }
+    if (e.type === "shooter") {
+      e.currentCooldown -= 1;
+      if (e.currentCooldown <= 0) {
+        if (dist < 7) {
+          // undo movement, basically stopping it in place
+          if (xValid) e.x -= ux;
+          if (yValid) e.y -= uy;
+        }
+        if (dist < 14) {
+          projectiles.push(
+            new Projectile({
+              x: e.x,
+              y: e.y,
+              dx: (dx * 1) / dist,
+              dy: (dy * 1) / dist,
+              color: e.color,
+              damage: random(3, 5),
+              owner: "enemy",
+              hits: 1,
+              speed: baseSpeed - 0.01,
+            }),
+          );
+          e.currentCooldown = e.cooldown;
+        }
+      }
+    }
   }
 }
 
@@ -1374,7 +1414,7 @@ function loop() {
       } else {
         timeTillNextSpawn = 1;
       }
-      spawnEnemy();
+      spawnEnemy(cameraWidth);
     }
   } else {
     updateProjectiles(true);
