@@ -27,6 +27,20 @@ function rect(sx, sy, w, h, col = "rgba(0, 0, 0, 0)", swidth = 0, scol = "black"
   c.stroke();
 }
 
+function line(x1, y1, x2, y2, color = "#000", width = 1, blur = 0, additive = false, c = ctx) {
+  c.save();
+  if (additive) c.globalCompositeOperation = "lighter";
+  c.beginPath();
+  c.moveTo(x1, y1);
+  c.lineTo(x2, y2);
+  c.shadowColor = color;
+  c.shadowBlur = blur;
+  c.strokeStyle = color;
+  c.lineWidth = width;
+  c.stroke();
+  c.restore();
+}
+
 function circle(x, y, radius, color = "rgb(255, 255, 255)", swidth = 0, scol = "black", c = ctx) {
   c.beginPath();
   c.arc(x, y, radius, 0, Math.PI * 2);
@@ -142,8 +156,9 @@ const tileSize = 40 * res;
 const motionBlurCount = 15; // how many frames
 
 const minimapSize = tileSize / 20;
-const minimapSX = canvas.width - tileSize - minimapSize * rowCount;
-const minimapSY = tileSize;
+const minimapPadding = tileSize / 3;
+const minimapSX = canvas.width - minimapPadding - minimapSize * rowCount;
+const minimapSY = minimapPadding;
 
 const minimapEl = get("minimap");
 const minimapCtx = minimapEl.getContext("2d");
@@ -367,6 +382,10 @@ function worldToScreen(x, y) {
   return [(x - realCameraX + cameraWidth / 2) * tileSize, (y - realCameraY + cameraHeight / 2) * tileSize];
 }
 
+function screenToWorld(x, y) {
+  return [x / tileSize - cameraWidth / 2 + realCameraX, y / tileSize - cameraHeight / 2 + realCameraY];
+}
+
 // other vars
 
 const map = [];
@@ -571,6 +590,8 @@ let immunityFramesDefault = 120;
 let levelupChoices = [];
 let gameTransitionStartTime = 0;
 
+let overdrived = false;
+
 let shockwaves = [];
 
 class Shockwave {
@@ -666,6 +687,25 @@ const levelUpOptions = [
     level: 0,
     id: "multishot",
   },
+  {
+    req: 2,
+    name: "Knockback Blast",
+    effect: [
+      [0, 0],
+      [3, 12500],
+      [6, 7500],
+      [10, 5000],
+    ],
+    cost: [0, 12, 25, 50],
+    level: 0,
+    buyFunction() {
+      p.maxHealth -= this.getCost();
+      this.level += 1;
+      p.health = Math.min(p.maxHealth, p.health);
+      upgradeMods.knockbackBlast = this.getCurrentEffect[0];
+      upgradeMods.knockbackBlastCooldown = this.getCurrentEffect[1];
+    },
+  },
 ];
 
 const cachedEffectSearches = {};
@@ -714,6 +754,10 @@ for (const option of levelUpOptions) {
   };
   option.buy = function () {
     if (this.canBuy()) {
+      if (this.buyFunction) {
+        this.buyFunction();
+        return;
+      }
       p.maxHealth -= this.getCost();
       this.level += 1;
       upgradeMods[this.id] = this.getCurrentEffect();
@@ -735,9 +779,19 @@ let upgradeMods = {
   attackCooldown: 25,
   magnetDist: 5,
   multishot: 1,
+  knockbackBlast: 0,
+  knockbackBlastCooldown: 0,
 };
 
 let clickableBtns = [];
+
+let knockbackBlastCooldown = 0;
+
+let lastClick = 0;
+let thisClick = performance.now();
+
+let laserActive = false;
+const laserLine = { x: 0, y: 0 };
 
 const drops = [];
 
@@ -829,12 +883,16 @@ function cap(val, { min = -Infinity, max = Infinity }) {
   return Math.min(max, Math.max(min, val));
 }
 
+function normalizeKeyEvent(e) {
+  return e.code.toLowerCase().replace("key", "").replace("right", "").replace("left", "");
+}
+
 document.addEventListener("keydown", (e) => {
-  keys[e.code.toLowerCase().replace("key", "")] = true;
+  keys[normalizeKeyEvent(e)] = true;
 });
 
 document.addEventListener("keyup", (e) => {
-  keys[e.code.toLowerCase().replace("key", "")] = false;
+  keys[normalizeKeyEvent(e)] = false;
 });
 
 document.addEventListener("mousemove", (e) => {
@@ -846,6 +904,7 @@ document.addEventListener("mousemove", (e) => {
 
 document.addEventListener("pointerdown", (e) => {
   mouseDown = true;
+  thisClick = performance.now();
 
   for (const btn of clickableBtns) {
     if (mouseX >= btn.left && mouseX <= btn.right && mouseY >= btn.top && mouseY <= btn.bottom) {
@@ -855,7 +914,9 @@ document.addEventListener("pointerdown", (e) => {
 });
 
 document.addEventListener("pointerup", () => {
+  lastClick = thisClick;
   mouseDown = false;
+  laserActive = false;
 });
 
 function checkCircleCollision({ x1, y1, r1, x2, y2, r2 }) {
@@ -946,39 +1007,48 @@ function handleInput() {
       }*/
 
     if (mouseDown) {
-      const [px, py] = worldToScreen(p.x, p.y);
-      const offsets = [[0], [-10, 10], [-20, 0, 20]]; // angle offsets for each level
-      const originaldx = mouseX - px;
-      const originaldy = mouseY - py;
-      //const originaldist = Math.sqrt(originaldx * originaldx + originaldy * originaldy);
-      for (let i = 0; i < upgradeMods.multishot; i++) {
-        const angle = degToRad(mouse + offsets[upgradeMods.multishot - 1][i]);
-        const ux = Math.cos(angle);
-        const uy = Math.sin(angle);
-        // const dx = mouseX - px;
-        // const dy = mouseY - py;
+      if (thisClick - lastClick < 300 && performance.now() - thisClick > 150) {
+        laserActive = true;
+      } else {
+        laserActive = false;
+        const [px, py] = worldToScreen(p.x, p.y);
+        const offsets = [[0], [-10, 10], [-20, 0, 20]]; // angle offsets for each level
+        const originaldx = mouseX - px;
+        const originaldy = mouseY - py;
+        //const originaldist = Math.sqrt(originaldx * originaldx + originaldy * originaldy);
+        for (let i = 0; i < upgradeMods.multishot; i++) {
+          const angle = degToRad(mouse + offsets[upgradeMods.multishot - 1][i]);
+          const ux = Math.cos(angle);
+          const uy = Math.sin(angle);
+          // const dx = mouseX - px;
+          // const dy = mouseY - py;
 
-        // const d = Math.sqrt(dx * dx + dy * dy);
-        // const ud = 1 / d;
-        // const ux = dx * ud;
-        // const uy = dy * ud;
+          // const d = Math.sqrt(dx * dx + dy * dy);
+          // const ud = 1 / d;
+          // const ux = dx * ud;
+          // const uy = dy * ud;
 
-        attackCooldown = upgradeMods.attackCooldown;
+          attackCooldown = upgradeMods.attackCooldown;
 
-        screenShake = 6;
+          screenShake = 6;
 
-        projectiles.push(
-          new Projectile({
-            x: p.x,
-            y: p.y,
-            dx: ux,
-            dy: uy,
-            color: `hsl(${random(0, 360)}, 100%, 50%)`,
-            damage: baseDamage + upgradeMods.damage,
-            owner: "player",
-            speed: (baseSpeed + upgradeMods.projSpeed) * 2,
-          }),
-        );
+          projectiles.push(
+            new Projectile({
+              x: p.x,
+              y: p.y,
+              dx: ux,
+              dy: uy,
+              color: `hsl(${random(0, 360)}, 100%, 50%)`,
+              damage: (baseDamage + upgradeMods.damage) * (overdrived ? 1.5 : 1),
+              owner: "player",
+              speed: (baseSpeed + upgradeMods.projSpeed) * 2,
+              hits: overdrived ? 3 : 1,
+              radius: overdrived ? tileSize / 4 : tileSize / 8,
+            }),
+          );
+
+          if (overdrived) p.health -= 0.5;
+        }
       }
     }
   }
@@ -1053,6 +1123,18 @@ function handleInput() {
     motionBlurFrames.pop();
   }
 
+  if (keys.shift && currentScreen === "game" && p.health > 1) {
+    overdrived = true;
+  } else {
+    overdrived = false;
+  }
+
+  if (keys.e && upgradeMods.knockbackBlast > 0 && knockbackBlastCooldown <= 0) {
+    explosion(p.x, p.y, upgradeMods.knockbackBlast, { damaging: false });
+    shockwaves.push(new Shockwave({ x: p.x, y: p.y, ttl: 50, spawned: performance.now(), color: "white", radius: 0, targetRadius: upgradeMods.knockbackBlast }));
+    knockbackBlastCooldown = upgradeMods.knockbackBlastCooldown;
+  }
+
   if (keys.escape && currentScreen === "game") {
     switchScreen("pause");
     clickableBtns = [
@@ -1088,6 +1170,7 @@ function drawTile(x, y, color) {
 
 function drawMinimapTile(x, y) {
   const tile = getTile(x, y);
+  rect(x * minimapSize, y * minimapSize, minimapSize, minimapSize, rgb(35, 35, 35), 0, "black", minimapCtx);
   rect(x * minimapSize, y * minimapSize, minimapSize, minimapSize, rgba(tile.color.r * 1.5, tile.color.g * 1.5, tile.color.b * 1.5, 0.5), 0, "black", minimapCtx);
 }
 
@@ -1168,6 +1251,14 @@ function draw() {
     const color = rgba(194 * effect, 16 * effect, 16 * effect, 0.7 * effect);
     circle(fx, fy, (tileSize / 2) * effect, color);
   }
+
+  if (laserActive) {
+    const [x, y] = worldToScreen(laserLine.x, laserLine.y);
+    line(px, py, x, y, rgb(255, 0, 0), tileSize, 12, false);
+    line(px, py, x, y, rgb(255, 0, 0), tileSize, 35, true);
+    line(px, py, x, y, rgb(255, 255, 255), tileSize / 3, 6, false);
+  }
+
   circle(px, py, tileSize / 2, rgba(194, 16, 16, 1), 3, rgba(0, 0, 0, 0.5));
 
   const auraLvl = convertEffectToLvl("aura", upgradeMods.aura);
@@ -1306,7 +1397,7 @@ function killEnemy(i, giveXP = true, doVFX = true, canDropHealth = true) {
     screenShake = 12;
     spawnParticles(e.x, e.y, e.color, 8, 15);
   }
-  if (canDropHealth && r(0, 1) < 10.25) {
+  if (canDropHealth && r(0, 1) < 0.25) {
     const health = random(2, 5);
     drops.push(new Drop({ x: e.x, y: e.y, health, color: e.color, text: new PopupText(e.x, e.y + 0.5, "+" + health + " MAX HP", e.colorVals, false) }));
   }
@@ -1336,7 +1427,7 @@ function spawnParticles(wx, wy, color, min, max) {
   }
 }
 
-function explosion(ox, oy, radius, { shake = true }) {
+function explosion(ox, oy, radius, { shake = true, damaging = true }) {
   const tiles = [];
   for (let x = ox - radius; x <= ox + radius; x++) {
     for (let y = oy - radius; y <= oy + radius; y++) {
@@ -1373,6 +1464,7 @@ function explosion(ox, oy, radius, { shake = true }) {
     const dx = e.x - ox;
     const dy = e.y - oy;
     const sqrDist = dx * dx + dy * dy;
+    if (sqrDist === 0) continue;
     if (sqrDist <= radius * radius) {
       const dist = Math.sqrt(sqrDist);
       const push = radius - dist;
@@ -1391,7 +1483,7 @@ function explosion(ox, oy, radius, { shake = true }) {
         }
       }
 
-      e.health -= push * 3;
+      if (damaging) e.health -= push * 3;
       if (e.health <= 0 && !(e instanceof Player)) e.deathInfo.giveXP = false;
     }
   }
@@ -1415,7 +1507,39 @@ function updateEnemies() {
       killEnemy(i, e?.deathInfo?.giveXP ?? true);
       continue;
     }
-    if (!readBFS(Math.floor(e.x), Math.floor(e.y))) continue;
+
+    if (laserActive) {
+      const dx = laserLine.x - p.x;
+      const dy = laserLine.y - p.y;
+      const dist = dx * dx + dy * dy;
+
+      // got this formula from ai to find the percentage of the line covered that's closest to the point given (t)
+      let t = 0;
+      if (dist > 0) {
+        t = ((e.x - p.x) * dx + (e.y - p.y) * dy) / dist;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+      }
+
+      // this is my code now
+      const lx = dx * t + p.x;
+      const ly = dy * t + p.y;
+
+      const rdx = e.x - lx;
+      const rdy = e.y - ly;
+      const rd = rdx * rdx + rdy * rdy;
+      console.log(rd);
+      if (rd < 1.25) e.health -= 0.06;
+    }
+
+    const tile = readBFS(Math.floor(e.x), Math.floor(e.y));
+    if (!tile) continue;
+
+    const pdx = p.x - e.x;
+    const pdy = p.y - e.y;
+    const playerDist = Math.sqrt(pdx * pdx + pdy * pdy);
+
+    if (tile.dist >= 25) continue;
     // const dx = p.x - e.x;
     // const dy = p.y - e.y;
     // const dist = Math.sqrt(dx * dx + dy * dy);
@@ -1527,9 +1651,6 @@ function updateEnemies() {
       p.health -= e.damage;
     }
 
-    const pdx = p.x - e.x;
-    const pdy = p.y - e.y;
-    const playerDist = Math.sqrt(pdx * pdx + pdy * pdy);
     if (e.type === "bomber" && playerDist <= 6) {
       e.flashing = true;
     } else {
@@ -1657,6 +1778,8 @@ function loop() {
   const dt = performance.now() - lastFrame;
   lastFrame = performance.now();
 
+  knockbackBlastCooldown -= dt;
+
   cameraX = Math.max(cameraWidth / 2, Math.min(rowCount - cameraWidth / 2, p.x));
   cameraY = Math.max(cameraHeight / 2, Math.min(colCount - cameraHeight / 2, p.y));
   realCameraX = cameraX + (realCameraX - cameraX) * 0.2 + (screenShake / tileSize) * (r(0, 2) - 1);
@@ -1669,8 +1792,6 @@ function loop() {
   dashStats.frames -= 1;
 
   //displayHealth = p.health + (p.health - displayHealth) * 0.99;
-  displayHealth = Math.max(displayHealth - 0.3, p.health);
-  p.health = Math.round(Math.min(p.maxHealth, p.health) * 100) / 100;
 
   for (let i = drops.length - 1; i >= 0; i--) {
     const d = drops[i];
@@ -1714,7 +1835,33 @@ function loop() {
     attackCooldown -= 1;
     immunityFrames -= 1;
 
+    if ((p.health < 1 || (level === 1 && xp < 1)) && laserActive) laserActive = false;
+    if (laserActive) {
+      const [px, py] = worldToScreen(p.x, p.y);
+      const dx = mouseX - px;
+      const dy = mouseY - py;
+      const mx = canvas.width;
+      const my = canvas.height;
+      const scale = Math.min(Math.abs(mx / dx), Math.abs(my / dy));
+      const x = px + dx * scale;
+      const y = py + dy * scale;
+      [laserLine.x, laserLine.y] = screenToWorld(x, y);
+      p.health -= 0.03;
+      xp -= 0.01;
+    }
+
+    if (xp < 0) {
+      const lastXpReq = xpReq / 1.4;
+      xp += lastXpReq;
+      level -= 1;
+      xpReq = lastXpReq;
+      for (const e of enemies) {
+        e.updateValues();
+      }
+    }
+
     handleInput();
+    if ((p.health < 1 || (level === 1 && xp < 1)) && laserActive) laserActive = false;
     updateEnemies();
 
     updateProjectiles();
@@ -1764,6 +1911,10 @@ function loop() {
       },
     ];
   }
+
+  displayHealth = Math.max(displayHealth - 0.3, p.health);
+  p.health = Math.round(Math.min(p.maxHealth, p.health) * 100) / 100;
+  if ((p.health < 1 || (level === 1 && xp < 1)) && laserActive) laserActive = false;
 
   draw();
 
