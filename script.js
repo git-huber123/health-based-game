@@ -204,6 +204,9 @@ for (const [k, v] of Object.entries(enemyTypes)) {
   enemyTypes[k].maxHealth = v.health;
 }
 
+let level = 1;
+const maxLevel = 15;
+
 class Enemy {
   constructor(x, y, type = null) {
     if (!type) {
@@ -219,18 +222,36 @@ class Enemy {
         type = "bomber";
       } else if (randomNumber < 100) {
         type = "shooter";
-        this.cooldown = random(60, 120);
-        this.currentCooldown = 0;
       }
     }
+
+    if (this.type === "shooter") {
+      this.cooldown = random(60, 120);
+      this.currentCooldown = 0;
+    }
+
     const values = enemyTypes[type];
+    this.originalValues = {};
     for (const [k, v] of Object.entries(values)) {
+      this.originalValues[k] = v;
       this[k] = v;
     }
     this.x = x;
     this.y = y;
     this.type = type;
+    this.maxHealth = this.health;
+    this.originalValues.maxHealth = this.maxHealth;
     this.deathInfo = { giveXP: true };
+    this.updateValues();
+  }
+
+  updateValues() {
+    const scale = 1 + level / maxLevel;
+    const healthFraction = this.health / this.maxHealth;
+    this.maxHealth = this.originalValues.maxHealth * scale;
+    this.health = this.maxHealth * healthFraction;
+    this.speed = this.originalValues.speed * scale;
+    this.damage = this.originalValues.damage * scale;
   }
 }
 
@@ -387,7 +408,7 @@ const enemies = [];
 const p = new Player(rooms[0].mx, rooms[0].my, 100, 100, []);
 
 function checkCollisions(x, y, radius, returnTile = false) {
-  if (!returnTile) radius -= 0.08; // so ppl can fit through small gaps
+  if (!returnTile) radius -= 0.12; // so ppl can fit through small gaps
   const dirs = [
     [-1, -1],
     [0, -1],
@@ -460,9 +481,6 @@ const keys = {};
 
 let xp = 0;
 let xpReq = 25;
-
-let level = 1;
-const maxLevel = 15;
 
 let currentScreen = "game";
 
@@ -868,7 +886,7 @@ function handleInput() {
       const offsets = [[0], [-10, 10], [-20, 0, 20]]; // angle offsets for each level
       const originaldx = mouseX - px;
       const originaldy = mouseY - py;
-      const originaldist = Math.sqrt(originaldx * originaldx + originaldy * originaldy);
+      //const originaldist = Math.sqrt(originaldx * originaldx + originaldy * originaldy);
       for (let i = 0; i < upgradeMods.multishot; i++) {
         const angle = degToRad(mouse + offsets[upgradeMods.multishot - 1][i]);
         const ux = Math.cos(angle);
@@ -1014,9 +1032,15 @@ function draw() {
 
   for (const e of enemies) {
     const [x, y] = worldToScreen(e.x, e.y);
+
     circle(x + shadowOffset, y + shadowOffset, tileSize * 0.45, rgba(0, 0, 0, 0.35));
 
-    circle(x, y, tileSize / 2, e.color);
+    const flashTime = 200; // every 50 ms
+    if ((performance.now() % flashTime) * 2 > flashTime && e.flashing) {
+      circle(x, y, tileSize / 2, rgb(255, 255, 255));
+    } else {
+      circle(x, y, tileSize / 2, e.color);
+    }
 
     if (e.maxHealth !== e.health) arc(x, y, (tileSize / 2) * 1.05, 0, Math.PI * 2 * (e.health / e.maxHealth), null, 3, "white");
   }
@@ -1094,6 +1118,18 @@ function draw() {
   rect(padding, canvas.height - height * 2 - border - padding, total + border * 2, height + border * 2, "black");
   rect(padding + border, canvas.height - height * 2 - padding, Math.floor(total * (xp / xpReq)), height, "lightblue");
   text("Level: " + level, padding + border, canvas.height - height * 2 - padding, height, { color: "white", invert: true });
+
+  const minimapSize = tileSize / 16;
+  const xstart = canvas.width - tileSize - minimapSize * rowCount;
+  const ystart = tileSize;
+  for (let x = 0; x < rowCount; x++) {
+    for (let y = 0; y < colCount; y++) {
+      const tile = getTile(x, y);
+      rect(xstart + x * minimapSize, ystart + y * minimapSize, minimapSize, minimapSize, rgba(tile.color.r, tile.color.g, tile.color.b, 0.5));
+    }
+  }
+
+  circle(xstart + p.x * minimapSize, ystart + p.y * minimapSize, minimapSize / 2, rgba(194, 16, 16, 0.5));
 
   // other screeens (overlayed on top)
 
@@ -1274,6 +1310,12 @@ function updateEnemies() {
   function readBFS(x, y) {
     return cachedBfsMap[`${x},${y}`];
   }
+  // used ai for this
+  enemies.sort((a, b) => {
+    const distA = readBFS(Math.floor(a.x), Math.floor(a.y))?.dist ?? Infinity;
+    const distB = readBFS(Math.floor(b.x), Math.floor(b.y))?.dist ?? Infinity;
+    return distA - distB;
+  });
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
     if (e.health <= 0) {
@@ -1397,6 +1439,11 @@ function updateEnemies() {
     const pdx = p.x - e.x;
     const pdy = p.y - e.y;
     const playerDist = Math.sqrt(pdx * pdx + pdy * pdy);
+    if (e.type === "bomber" && playerDist <= 6) {
+      e.flashing = true;
+    } else {
+      e.flashing = false;
+    }
     if (e.type === "bomber" && playerDist < 4) {
       killEnemy(i, false, false);
       explosion(e.x, e.y, 6, { damage: true });
@@ -1639,6 +1686,10 @@ function loop() {
     xpReq = Math.floor(xpReq * 1.4); // exponential scaling
     currentScreen = "levelup";
     levelupChoices = getLevelUpChoices(level);
+
+    for (const e of enemies) {
+      e.updateValues();
+    }
 
     const padding = canvas.width * 0.05;
     const widthPer = (canvas.width - padding * 4) / 3;
