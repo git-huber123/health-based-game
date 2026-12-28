@@ -1,28 +1,45 @@
-function rect(sx, sy, w, h, col = "rgba(0, 0, 0, 0)", swidth = 0, scol = "black") {
-  // wrote it partially on my own!
-  ctx.beginPath();
-  ctx.rect(sx, sy, w, h);
-  ctx.fillStyle = col;
-  ctx.fill();
-  if (swidth <= 0) return;
-  ctx.lineWidth = swidth;
-  ctx.strokeStyle = scol;
-  ctx.stroke();
+function rgb(r, g, b, rawVals = false) {
+  r = cap(r, { min: 0, max: 255 });
+  g = cap(g, { min: 0, max: 255 });
+  b = cap(b, { min: 0, max: 255 });
+  if (rawVals) return { r, g, b };
+  return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
 }
 
-function circle(x, y, radius, color = "rgb(255, 255, 255)", swidth = 0, scol = "black") {
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
+function rgba(r, g, b, a, rawVals) {
+  r = cap(r, { min: 0, max: 255 });
+  g = cap(g, { min: 0, max: 255 });
+  b = cap(b, { min: 0, max: 255 });
+  a = cap(a, { min: 0, max: 1 });
+  if (rawVals) return { r, g, b, a };
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+function rect(sx, sy, w, h, col = "rgba(0, 0, 0, 0)", swidth = 0, scol = "black", c = ctx) {
+  // wrote it partially on my own!
+  c.beginPath();
+  c.rect(sx, sy, w, h);
+  c.fillStyle = col;
+  c.fill();
+  if (swidth <= 0) return;
+  c.lineWidth = swidth;
+  c.strokeStyle = scol;
+  c.stroke();
+}
+
+function circle(x, y, radius, color = "rgb(255, 255, 255)", swidth = 0, scol = "black", c = ctx) {
+  c.beginPath();
+  c.arc(x, y, radius, 0, Math.PI * 2);
 
   if (color) {
-    ctx.fillStyle = color;
-    ctx.fill();
+    c.fillStyle = color;
+    c.fill();
   }
 
   if (swidth <= 0) return;
-  ctx.lineWidth = swidth;
-  ctx.strokeStyle = scol;
-  ctx.stroke();
+  c.lineWidth = swidth;
+  c.strokeStyle = scol;
+  c.stroke();
 }
 
 function arc(x, y, radius, startAngle, endAngle, color = "rgb(255, 255, 255)", swidth = 0, scol = "black") {
@@ -124,6 +141,15 @@ canvas.height = 720 * res;
 const tileSize = 40 * res;
 const motionBlurCount = 15; // how many frames
 
+const minimapSize = tileSize / 20;
+const minimapSX = canvas.width - tileSize - minimapSize * rowCount;
+const minimapSY = tileSize;
+
+const minimapEl = get("minimap");
+const minimapCtx = minimapEl.getContext("2d");
+minimapEl.width = minimapSize * rowCount;
+minimapEl.height = minimapSize * colCount;
+
 const baseSpeed = 0.1;
 
 const width = canvas.width;
@@ -166,35 +192,35 @@ const enemyTypes = {
   normal: {
     health: 20,
     damage: 5,
-    color: rgb(50, 200, 210),
+    color: rgb(50, 200, 210, true),
     speed: baseSpeed - 0.05,
     xp: 5,
   },
   buff: {
     health: 35,
     damage: 8,
-    color: rgb(50, 62, 192),
+    color: rgb(50, 62, 192, true),
     speed: baseSpeed - 0.03,
     xp: 9,
   },
   translucent: {
     health: 14,
     damage: 12,
-    color: rgba(255, 255, 255, 0.1),
+    color: rgba(255, 255, 255, 0.1, true),
     speed: baseSpeed - 0.015,
     xp: 14,
   },
   bomber: {
     health: 20,
     damage: 0,
-    color: rgb(250, 156, 28),
+    color: rgb(250, 156, 28, true),
     speed: baseSpeed - 0.04,
     xp: 50,
   },
   shooter: {
     health: 22,
     damage: 5,
-    color: rgb(234, 0, 255),
+    color: rgb(234, 0, 255, true),
     speed: baseSpeed - 0.04,
     xp: 12,
   },
@@ -202,6 +228,10 @@ const enemyTypes = {
 
 for (const [k, v] of Object.entries(enemyTypes)) {
   enemyTypes[k].maxHealth = v.health;
+  const color = v.color;
+  color.a = color.a ?? 1;
+  enemyTypes[k].color = rgba(color.r, color.g, color.b, color.a ?? 1);
+  enemyTypes[k].colorVals = color;
 }
 
 let level = 1;
@@ -314,10 +344,12 @@ function getTile(x, y) {
 let cachedBfsX, cachedBfsY; // see below
 
 function setTile(x, y, tile) {
-  if (inBounds(x, y)) map[y][x] = tile;
+  if (inBounds(x, y)) {
+    map[y][x] = tile;
 
-  cachedBfsX = -1; // to force map recalculation
-  // in a try/catch because this is used before cachedBfsX exists and I don't want to fix all of those calls
+    cachedBfsX = -1;
+    drawMinimapTile(x, y);
+  } // to force map recalculation
 }
 
 function updateTile(x, y, k, v) {
@@ -754,17 +786,6 @@ function cap(val, { min = -Infinity, max = Infinity }) {
   return Math.min(max, Math.max(min, val));
 }
 
-function rgb(r, g, b) {
-  r = cap(r, { min: 0, max: 255 });
-  g = cap(g, { min: 0, max: 255 });
-  b = cap(b, { min: 0, max: 255 });
-  return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
-}
-
-function rgba(r, g, b, a) {
-  return `rgba(${r}, ${g}, ${b}, ${a})`;
-}
-
 document.addEventListener("keydown", (e) => {
   keys[e.code.toLowerCase().replace("key", "")] = true;
 });
@@ -1021,6 +1042,35 @@ function drawTile(x, y, color) {
   rect(sx, sy, tileSize - 6, tileSize - 6, rgb(color.r * 1.2, color.g * 1.2, color.b * 1.2));
 }
 
+function drawMinimapTile(x, y) {
+  const tile = getTile(x, y);
+  rect(x * minimapSize, y * minimapSize, minimapSize, minimapSize, rgba(tile.color.r * 1.5, tile.color.g * 1.5, tile.color.b * 1.5, 0.5), 0, "black", minimapCtx);
+}
+
+function drawPlayerOnMinimap() {
+  circle(minimapSX + p.x * minimapSize, minimapSY + p.y * minimapSize, minimapSize, rgba(194, 16, 16, 1));
+}
+
+function drawEnemyOnMinimap(e) {
+  circle(minimapSX + e.x * minimapSize, minimapSY + e.y * minimapSize, minimapSize / 2, rgba(e.colorVals.r, e.colorVals.g, e.colorVals.b, e.colorVals.a));
+}
+
+function drawMinimap() {
+  for (let x = 0; x < rowCount; x++) {
+    for (let y = 0; y < colCount; y++) {
+      drawMinimapTile(x, y);
+    }
+  }
+}
+
+function transferMinimap() {
+  // ai function
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(minimapEl, minimapSX, minimapSY, minimapSize * rowCount, minimapSize * colCount);
+}
+
+drawMinimap();
+
 function draw() {
   for (let x = Math.floor(realCameraX - cameraWidth / 2 - 2); x <= Math.ceil(realCameraX + cameraWidth / 2 + 2); x++) {
     for (let y = Math.floor(realCameraY - cameraHeight / 2 - 2); y <= Math.ceil(realCameraY + cameraHeight / 2 + 2); y++) {
@@ -1119,17 +1169,11 @@ function draw() {
   rect(padding + border, canvas.height - height * 2 - padding, Math.floor(total * (xp / xpReq)), height, "lightblue");
   text("Level: " + level, padding + border, canvas.height - height * 2 - padding, height, { color: "white", invert: true });
 
-  const minimapSize = tileSize / 16;
-  const xstart = canvas.width - tileSize - minimapSize * rowCount;
-  const ystart = tileSize;
-  for (let x = 0; x < rowCount; x++) {
-    for (let y = 0; y < colCount; y++) {
-      const tile = getTile(x, y);
-      rect(xstart + x * minimapSize, ystart + y * minimapSize, minimapSize, minimapSize, rgba(tile.color.r, tile.color.g, tile.color.b, 0.5));
-    }
+  transferMinimap();
+  drawPlayerOnMinimap();
+  for (const e of enemies) {
+    drawEnemyOnMinimap(e);
   }
-
-  circle(xstart + p.x * minimapSize, ystart + p.y * minimapSize, minimapSize / 2, rgba(194, 16, 16, 0.5));
 
   // other screeens (overlayed on top)
 

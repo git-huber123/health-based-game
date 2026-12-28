@@ -4,6 +4,7 @@
 
 | Commit                       | Hours Gained | Total Hours | Notes                                                                                                    |
 | ---------------------------- | ------------ | ----------- | -------------------------------------------------------------------------------------------------------- |
+| Minimap                      | 0.9H         | 16.9H       | Really cool, and I cached it on another canvas to prevent lag! yay                                       |
 | Pathfinding (BFS)            | 1.2H         | 16.0H       | Not that big of a feature, but it took FOREVER to bugfix everything                                      |
 | Procedurally Gen'd Rooms     | 0.6H         | 14.8H       | I'm going to add a minimap and BFS pathfinding for the enemies next                                      |
 | Shooter Enemy                | 0.3H         | 14.2H       | The enemy shoots things at you, obv. Also made it so enemies don't spawn on the screen later in the game |
