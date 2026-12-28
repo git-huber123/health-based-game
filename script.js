@@ -528,8 +528,6 @@ let lastFrame = performance.now();
 
 const motionBlurFrames = [];
 
-const popupTexts = [];
-
 class PopupText {
   constructor(x, y, text, color, ttl, uuid) {
     this.x = x;
@@ -540,7 +538,6 @@ class PopupText {
     this.color = rgba(color.r, color.g, color.b, color.a);
     if (this.ttl) this.ttl = ttl;
     if (this.ttl) this.originalttl = ttl;
-    this.uuid = uuid;
     this.lastUpdate = performance.now();
   }
 
@@ -782,7 +779,7 @@ cachedBfsX = Math.floor(p.x);
 cachedBfsY = Math.floor(p.y);
 
 class Drop {
-  constructor({ x, y, health, radius = random(tileSize / 8, tileSize / 4), color, textUUID }) {
+  constructor({ x, y, health, radius = random(tileSize / 8, tileSize / 4), color, text }) {
     this.x = x;
     this.y = y;
     this.health = health;
@@ -792,7 +789,7 @@ class Drop {
     this.minRadius = radius - tileSize / 16;
     this.speed = 0.05;
     this.dir = this.speed;
-    this.popupTextUUID = textUUID;
+    this.popupText = text;
   }
 
   pulse() {
@@ -1156,10 +1153,7 @@ function draw() {
     if (!isOnScreen(x, y)) continue;
     circle(x, y, d.radius, d.color);
     drawBloomHalo(x, y, d.radius * 1.75, d.color);
-  }
-
-  for (const text of popupTexts) {
-    text.draw();
+    d.popupText.draw();
   }
 
   const [px, py] = worldToScreen(p.x, p.y);
@@ -1314,10 +1308,7 @@ function killEnemy(i, giveXP = true, doVFX = true, canDropHealth = true) {
   }
   if (canDropHealth && r(0, 1) < 10.25) {
     const health = random(2, 5);
-    const uuid = crypto.randomUUID();
-    drops.push(new Drop({ x: e.x, y: e.y, health, color: e.color, textUUID: uuid }));
-    popupTexts.push(new PopupText(e.x, e.y + 0.5, `+${health} MAX HP`, e.colorVals, false, uuid));
-    console.log(popupTexts);
+    drops.push(new Drop({ x: e.x, y: e.y, health, color: e.color, text: new PopupText(e.x, e.y + 0.5, "+" + health + " MAX HP", e.colorVals, false) }));
   }
 }
 
@@ -1692,12 +1683,7 @@ function loop() {
       // 0.25 because p radius is 0.5 and 0.5 * 0.5 = 0.25
       p.maxHealth += d.health;
       drops.splice(i, 1);
-      for (let j = popupTexts.length; j >= 0; j--) {
-        if (drops.popupTextUUID === text.uuid) {
-          popupTexts.splice(j, 1);
-          break;
-        }
-      }
+
       continue;
     }
 
@@ -1708,12 +1694,9 @@ function loop() {
       const dy = (p.y - d.y) / sqrdist;
       d.x += dx * pull;
       d.y += dy * pull;
+      d.popupText.x = d.x;
+      d.popupText.y = d.y - 0.75;
     }
-  }
-
-  for (let i = popupTexts.length - 1; i >= 0; i--) {
-    const text = popupTexts[i];
-    if (text.update()) popupTexts.splice(i, 1);
   }
 
   if (currentScreen === "game") {
