@@ -4,6 +4,7 @@
 
 | Commit                       | Hours Gained | Total Hours | Notes                                                                                                    |
 | ---------------------------- | ------------ | ----------- | -------------------------------------------------------------------------------------------------------- |
+| (Broken) Popup Text          | 0.8H         | 17.7H       | Also fixed some bugs. Anyways, for the popup text, I think I'll put it directly in the drops             |
 | Minimap                      | 0.9H         | 16.9H       | Really cool, and I cached it on another canvas to prevent lag! yay                                       |
 | Pathfinding (BFS)            | 1.2H         | 16.0H       | Not that big of a feature, but it took FOREVER to bugfix everything                                      |
 | Procedurally Gen'd Rooms     | 0.6H         | 14.8H       | I'm going to add a minimap and BFS pathfinding for the enemies next                                      |

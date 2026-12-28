@@ -155,6 +155,11 @@ const baseSpeed = 0.1;
 const width = canvas.width;
 const height = canvas.height;
 
+function isOnScreen(sx, sy) {
+  // padding so thigns don't flash
+  return sx >= -tileSize && sx <= canvas.width + tileSize && sy >= -tileSize && sy <= canvas.height + tileSize;
+}
+
 const tileTypes = {
   background: {
     hasHitbox: false,
@@ -255,6 +260,8 @@ class Enemy {
       }
     }
 
+    this.type = type;
+
     if (this.type === "shooter") {
       this.cooldown = random(60, 120);
       this.currentCooldown = 0;
@@ -268,7 +275,7 @@ class Enemy {
     }
     this.x = x;
     this.y = y;
-    this.type = type;
+
     this.maxHealth = this.health;
     this.originalValues.maxHealth = this.maxHealth;
     this.deathInfo = { giveXP: true };
@@ -382,7 +389,7 @@ function createMapRect(sx, sy, ex, ey, tileType, padding = 0) {
   }
 }
 
-createMapRect(0, 0, rowCount, colCount, "border");
+createMapRect(0, 0, rowCount - 1, colCount - 1, "border");
 createMapRect(1, 1, rowCount - 2, colCount - 2, "wall");
 
 const rooms = [];
@@ -521,6 +528,41 @@ let lastFrame = performance.now();
 
 const motionBlurFrames = [];
 
+const popupTexts = [];
+
+class PopupText {
+  constructor(x, y, text, color, ttl, uuid) {
+    this.x = x;
+    this.y = y;
+    [this.sx, this.sy] = worldToScreen(x, y);
+    this.text = text;
+    this.colorVals = color; // should be in rgba(r, g, b, a, true) form
+    this.color = rgba(color.r, color.g, color.b, color.a);
+    if (this.ttl) this.ttl = ttl;
+    if (this.ttl) this.originalttl = ttl;
+    this.uuid = uuid;
+    this.lastUpdate = performance.now();
+  }
+
+  draw() {
+    [this.sx, this.sy] = worldToScreen(this.x, this.y);
+    if (isOnScreen(this.sx, this.sy)) text(this.text, this.sx, this.sy, tileSize / 2, { color: this.color, center: true });
+  }
+
+  update() {
+    if (this.ttl) {
+      const dt = performance.now() - this.lastUpdate;
+      this.lastUpdate = performance.now();
+      this.ttl -= dt;
+      this.color = rgba(this.colorVals.r, this.colorVals.g, this.colorVals.b, this.colorVals.a * (this.ttl / this.originalttl));
+      if (this.ttl <= 0) return true;
+      return false;
+    } else {
+      return false;
+    }
+  }
+}
+
 let mouse = 0; // 0 degrees
 let mouseX = 0;
 let mouseY = 0;
@@ -655,20 +697,23 @@ for (const option of levelUpOptions) {
     if (this.level < this.effect.length - 1) return p.maxHealth > this.cost[this.level + 1];
     return false;
   };
+  option.canAfford = function () {
+    return p.maxHealth > this.cost[this.level + 1];
+  };
   option.isMaxLevel = function () {
-    return this.level < this.effect.length - 1;
+    return this.level >= this.effect.length - 1;
   };
   option.getCost = function () {
-    return !this.isMaxLevel() ? "Max Level" : this.cost[this.level + 1];
+    return this.isMaxLevel() ? "Max Level" : this.cost[this.level + 1];
   };
   option.getCurrentEffect = function () {
     return this.effect[this.level];
   };
   option.getNextEffect = function () {
-    return !this.isMaxLevel() ? "Max Level" : this.effect[this.level + 1];
+    return this.isMaxLevel() ? "Max Level" : this.effect[this.level + 1];
   };
   option.getLevel = function () {
-    return !this.isMaxLevel() ? "Max Level" : this.level;
+    return this.isMaxLevel() ? "Max Level" : this.level;
   };
   option.buy = function () {
     if (this.canBuy()) {
@@ -737,7 +782,7 @@ cachedBfsX = Math.floor(p.x);
 cachedBfsY = Math.floor(p.y);
 
 class Drop {
-  constructor({ x, y, health, radius = random(tileSize / 8, tileSize / 4), color }) {
+  constructor({ x, y, health, radius = random(tileSize / 8, tileSize / 4), color, textUUID }) {
     this.x = x;
     this.y = y;
     this.health = health;
@@ -747,6 +792,7 @@ class Drop {
     this.minRadius = radius - tileSize / 16;
     this.speed = 0.05;
     this.dir = this.speed;
+    this.popupTextUUID = textUUID;
   }
 
   pulse() {
@@ -987,6 +1033,7 @@ function handleInput() {
     dashCooldown = 5000;
     dashStats.dashing = true;
     dashStats.frames = 25;
+    immunityFrames += 35;
   }
 
   if (dashStats.dashing) {
@@ -1082,6 +1129,7 @@ function draw() {
 
   for (const e of enemies) {
     const [x, y] = worldToScreen(e.x, e.y);
+    if (!isOnScreen(x, y)) continue;
 
     circle(x + shadowOffset, y + shadowOffset, tileSize * 0.45, rgba(0, 0, 0, 0.35));
 
@@ -1097,6 +1145,7 @@ function draw() {
 
   for (const p of projectiles) {
     const [x, y] = worldToScreen(p.x, p.y);
+    if (!isOnScreen(x, y)) continue;
     circle(x, y, p.radius, p.color);
     circle(x, y, p.radius * 0.35, "white");
     drawBloomHalo(x, y, p.radius * 2, p.color);
@@ -1104,8 +1153,13 @@ function draw() {
 
   for (const d of drops) {
     const [x, y] = worldToScreen(d.x, d.y);
+    if (!isOnScreen(x, y)) continue;
     circle(x, y, d.radius, d.color);
     drawBloomHalo(x, y, d.radius * 1.75, d.color);
+  }
+
+  for (const text of popupTexts) {
+    text.draw();
   }
 
   const [px, py] = worldToScreen(p.x, p.y);
@@ -1258,8 +1312,12 @@ function killEnemy(i, giveXP = true, doVFX = true, canDropHealth = true) {
     screenShake = 12;
     spawnParticles(e.x, e.y, e.color, 8, 15);
   }
-  if (canDropHealth && r(0, 1) < 0.25) {
-    drops.push(new Drop({ x: e.x, y: e.y, health: random(2, 5), color: e.color }));
+  if (canDropHealth && r(0, 1) < 10.25) {
+    const health = random(2, 5);
+    const uuid = crypto.randomUUID();
+    drops.push(new Drop({ x: e.x, y: e.y, health, color: e.color, textUUID: uuid }));
+    popupTexts.push(new PopupText(e.x, e.y + 0.5, `+${health} MAX HP`, e.colorVals, false, uuid));
+    console.log(popupTexts);
   }
 }
 
@@ -1386,7 +1444,7 @@ function updateEnemies() {
       [1, 1],
     ];
 
-    let bestTile = { dist: Infinity };
+    let bestTile = { dist: Infinity, x: p.x - 0.5, y: p.y - 0.5 };
     for (const [x, y] of dirs) {
       if (x !== 0 && y !== 0) {
         const ex = Math.floor(e.x);
@@ -1396,14 +1454,12 @@ function updateEnemies() {
       const tile = readBFS(Math.floor(e.x) + x, Math.floor(e.y) + y);
       if (!tile) continue;
       if (tile.dist < bestTile.dist) {
-        bestTile = structuredClone(tile);
-        bestTile.x += 0.5;
-        bestTile.y += 0.5;
+        bestTile = tile;
       }
     }
 
-    const dx = (bestTile.x ?? p.x) - e.x;
-    const dy = (bestTile.y ?? p.y) - e.y;
+    const dx = bestTile.x + 0.5 - e.x;
+    const dy = bestTile.y + 0.5 - e.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
     const udist = Math.abs(e.speed / dist);
     const ux = dx * udist;
@@ -1601,7 +1657,7 @@ function getLevelUpChoices(level) {
     if (c.req <= level) choices.push(c);
   }
   const shuffled = shuffle(choices);
-  const filtered = shuffled.filter((v) => v.isMaxLevel()); // because isMaxLevel(\) is inverted
+  const filtered = shuffled.filter((v) => !v.isMaxLevel());
   return [filtered[0] || shuffled[0], filtered[1] || shuffled[1], filtered[2] || shuffled[2]];
   // used ai for this shuffling algorithm
 }
@@ -1636,6 +1692,12 @@ function loop() {
       // 0.25 because p radius is 0.5 and 0.5 * 0.5 = 0.25
       p.maxHealth += d.health;
       drops.splice(i, 1);
+      for (let j = popupTexts.length; j >= 0; j--) {
+        if (drops.popupTextUUID === text.uuid) {
+          popupTexts.splice(j, 1);
+          break;
+        }
+      }
       continue;
     }
 
@@ -1647,6 +1709,11 @@ function loop() {
       d.x += dx * pull;
       d.y += dy * pull;
     }
+  }
+
+  for (let i = popupTexts.length - 1; i >= 0; i--) {
+    const text = popupTexts[i];
+    if (text.update()) popupTexts.splice(i, 1);
   }
 
   if (currentScreen === "game") {
@@ -1753,8 +1820,12 @@ function loop() {
         outlineWidth: 5,
         outlineColor: "black",
         clickFunction() {
-          if (!choice.canBuy()) {
+          if (choice.isMaxLevel()) {
             alert("This upgrade is already max level!");
+            return;
+          }
+          if (!choice.canAfford()) {
+            alert("You cannot afford this upgrade!");
             return;
           }
           // const buy = confirm(`Are you sure you want to buy ${choice.name} for ${choice.getCost()} health points?`);
