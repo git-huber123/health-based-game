@@ -149,7 +149,7 @@ const ctx = canvas.getContext("2d");
 const rowCount = 100;
 const colCount = 100;
 
-const res = 1; // default resolution is 1, performance-friendly is 0.5
+const res = 3; // default resolution is 1, performance-friendly is 0.75, potato mode is 0.5, 2 and 3 are like ultra-clean
 canvas.width = 1280 * res;
 canvas.height = 720 * res;
 const tileSize = 40 * res;
@@ -251,6 +251,13 @@ const enemyTypes = {
     speed: baseSpeed - 0.06,
     xp: 100,
   },
+  tank: {
+    health: 75,
+    damage: 10,
+    color: rgb(25, 25, 25, true),
+    speed: baseSpeed - 0.08,
+    xp: 15,
+  },
 };
 
 for (const [k, v] of Object.entries(enemyTypes)) {
@@ -268,17 +275,19 @@ function getEnemyType() {
   let type = "normal";
   const randomNumber = r(0, 100);
 
-  if (randomNumber < 45) {
+  if (randomNumber < 40) {
     type = "normal";
-  } else if (randomNumber < 72) {
+  } else if (randomNumber < 60) {
     type = "buff";
-  } else if (randomNumber < 84) {
+  } else if (randomNumber < 75) {
     type = "translucent";
-  } else if (randomNumber < 92) {
+  } else if (randomNumber < 83) {
     type = "bomber";
-  } else if (randomNumber < 99) {
+  } else if (randomNumber < 91) {
     type = "shooter";
-  } else if (randomNumber < 100) {
+  } else if (randomNumber < 97) {
+    type = "tank";
+  } else if (randomNumber < 101) {
     type = "boss";
     console.log("boss!");
   }
@@ -692,7 +701,8 @@ class Spawner {
     if (this.active && !this.finished) {
       switch (this.stage) {
         case 1: {
-          if (this.spawns < 10) {
+          if (this.spawns < 10 && performance.now() - this.lastSpawn > 1500) {
+            this.lastSpawn = performance.now();
             spawnEnemy(2, {
               type: "normal",
               r: this.room,
@@ -716,7 +726,8 @@ class Spawner {
         }
 
         case 2: {
-          if (this.spawns < 6) {
+          if (this.spawns < 6 && performance.now() - this.lastSpawn > 3500) {
+            this.lastSpawn = performance.now();
             spawnEnemy(2, {
               type: r(0, 1) > 0.5 ? "buff" : "translucent",
               r: this.room,
@@ -740,7 +751,8 @@ class Spawner {
         }
 
         case 3: {
-          if (this.spawns < 5) {
+          if (this.spawns < 5 && performance.now() - this.lastSpawn > 3000) {
+            this.lastSpawn = performance.now();
             spawnEnemy(2, {
               type: "bomber",
               r: this.room,
@@ -764,9 +776,10 @@ class Spawner {
         }
 
         case 4: {
-          if (this.spawns < 2) {
+          if (this.spawns < 4 && performance.now() - this.lastSpawn > 7500) {
+            this.lastSpawn = performance.now();
             spawnEnemy(2, {
-              type: "boss",
+              type: r(0, 1) > 0.5 ? "boss" : "shooter",
               r: this.room,
               deathFunc() {
                 for (const s of spawners) {
@@ -886,11 +899,14 @@ const root2 = Math.SQRT2;
 
 let timeTillNextSpawn = random(3000, 10000, true); // anywhere between 3 and 10 seconds
 
+let lastDamage = 0;
+const timeForRegenIncrease = 5000;
+
 const levelUpOptions = [
   {
     req: 1, // level you need to be to access it
     name: "Regeneration",
-    effect: [0, 0.1, 0.3, 0.6, 1], // how much health regenerated every second
+    effect: [0, 0.25, 0.5, 0.8, 1.5], // how much health regenerated every second
     cost: [0, 5, 10, 20, 45], // cost in max hp
     level: 0,
     id: "regen",
@@ -1081,7 +1097,7 @@ cachedBfsX = Math.floor(p.x);
 cachedBfsY = Math.floor(p.y);
 
 class Drop {
-  constructor({ x, y, health, radius = random(tileSize / 8, tileSize / 4), color, text }) {
+  constructor({ x, y, health, radius = random(tileSize / 8, tileSize / 4), color, text, pickupFunction = null, data = {} }) {
     this.x = x;
     this.y = y;
     this.health = health;
@@ -1092,6 +1108,8 @@ class Drop {
     this.speed = 0.05;
     this.dir = this.speed;
     this.popupText = text;
+    this.pickupFunction = pickupFunction;
+    this.data = data;
   }
 
   pulse() {
@@ -1413,7 +1431,7 @@ function handleInput() {
 function drawTile(x, y, color) {
   const [sx, sy] = worldToScreen(x, y);
   rect(sx, sy, tileSize, tileSize, rgb(color.r * 0.5, color.g * 0.5, color.b * 0.5));
-  rect(sx + 3, sy + 3, tileSize - 6, tileSize - 6, rgb(color.r, color.g, color.b));
+  rect(sx + 3 * res, sy + 3 * res, tileSize - 6 * res, tileSize - 6 * res, rgb(color.r, color.g, color.b));
   rect(sx, sy, tileSize - 6, tileSize - 6, rgb(color.r * 1.2, color.g * 1.2, color.b * 1.2));
 }
 
@@ -1914,6 +1932,7 @@ function updateEnemies() {
     ) {
       immunityFrames = immunityFramesDefault;
       p.health -= e.damage;
+      lastDamage = performance.now();
     }
 
     if (e.type === "bomber" && playerDist <= 6) {
@@ -1977,6 +1996,8 @@ function updateProjectiles(cosmeticOnly = false) {
         })
       ) {
         p.health -= proj.damage;
+        immunityFrames = immunityFramesDefault;
+        lastDamage = performance.now();
         proj.hits -= 1;
       }
     } else if (proj.owner === "player") {
@@ -2068,6 +2089,7 @@ function loop() {
     if (dist <= (0.5 + d.maxRadius / tileSize) * (0.5 + d.maxRadius / tileSize)) {
       // 0.25 because p radius is 0.5 and 0.5 * 0.5 = 0.25
       p.maxHealth += d.health;
+      if (d.pickupFunction) d.pickupFunction();
       drops.splice(i, 1);
 
       continue;
@@ -2088,7 +2110,7 @@ function loop() {
   if (currentScreen === "game") {
     if (performance.now() - lastRegen > 1000) {
       lastRegen = performance.now();
-      p.health += upgradeMods.regen;
+      p.health += upgradeMods.regen * (performance.now() - lastDamage > timeForRegenIncrease ? 3 : 1);
     }
 
     if (cachedBfsX !== Math.floor(p.x) || cachedBfsY !== Math.floor(p.y)) {
@@ -2112,7 +2134,7 @@ function loop() {
     attackCooldown -= 1;
     immunityFrames -= 1;
 
-    if ((p.health < 1 || (level === 1 && xp < 1)) && laserActive) laserActive = false;
+    if ((p.health < 1 || xp < 1) && laserActive) laserActive = false;
     if (laserActive) {
       const [px, py] = worldToScreen(p.x, p.y);
       const dx = mouseX - px;
@@ -2124,21 +2146,11 @@ function loop() {
       const y = py + dy * scale;
       [laserLine.x, laserLine.y] = screenToWorld(x, y);
       p.health -= 0.03;
-      xp -= 0.01;
-    }
-
-    if (xp < 0) {
-      const lastXpReq = xpReq / 1.4;
-      xp += lastXpReq;
-      level -= 1;
-      xpReq = lastXpReq;
-      for (const e of enemies) {
-        e.updateValues();
-      }
+      //xp -= 0.01;
     }
 
     handleInput();
-    if ((p.health < 1 || (level === 1 && xp < 1)) && laserActive) laserActive = false;
+    if ((p.health < 1 || xp < 1) && laserActive) laserActive = false;
     updateEnemies();
 
     updateProjectiles();
@@ -2180,10 +2192,48 @@ function loop() {
         outlineColor: "white",
         color: "black",
         clickFunction() {
-          location.reload();
+          for (let i = drops.length - 1; i >= 0; i--) {
+            if (drops[i].data?.isPlayerSoul) drops.splice(i, 1);
+          }
+          const lostXp = { xp: Math.floor(Math.max(0, xp * 0.8)), level: Math.floor(Math.max(1, level * 0.8)) };
+          switchScreen("game");
+          drops.push(
+            new Drop({
+              x: p.x,
+              y: p.y,
+              health: p.maxHealth * 0.33,
+              radius: tileSize / 2,
+              color: rgb(255, 0, 0),
+              text: new PopupText(p.x, p.y - 1.5, "YOUR LOOT", rgba(255, 0, 0, 1, true), false),
+              pickupFunction() {
+                xp = lostXp.xp;
+                level = lostXp.level;
+              },
+              data: { isPlayerSoul: true },
+            }),
+          );
+          p.health = p.maxHealth / 2;
+          p.x = rooms[0].mx;
+          p.y = rooms[0].my;
+          for (let i = spawners.length - 1; i >= 0; i--) {
+            const s = spawners[i].room;
+            if (!spawners[i].active) continue;
+            createMapRect(s.sx - 1, s.sy - 1, s.ex + 1, s.ey + 1, "wall");
+            createMapRect(s.sx, s.sy, s.ex, s.ey, "background");
+            for (let j = enemies.length - 1; j >= 0; j--) {
+              const e = enemies[j];
+              if (e.data.spawnerUUID === spawners[i].uuid) enemies.splice(j, 1);
+            }
+            spawners[i] = new Spawner(spawners[i].room);
+          }
+          p.maxHealth /= 2;
+          xp = 0;
+          level = 1;
+          xpReq = 25;
+          clickableBtns = [];
         },
         text() {
-          text("Game over! Click to restart", canvas.width * 0.5, canvas.height * 0.5, canvas.height * 0.18, { color: "white", center: true, maxWidth: canvas.width * 0.18 });
+          text("You died! Click to respawn", canvas.width * 0.5, canvas.height * 0.5, canvas.height * 0.18, { color: "white", center: true, maxWidth: canvas.width * 0.18 });
         },
       },
     ];
@@ -2191,7 +2241,7 @@ function loop() {
 
   displayHealth = Math.max(displayHealth - 0.3, p.health);
   p.health = Math.round(Math.min(p.maxHealth, p.health) * 100) / 100;
-  if ((p.health < 1 || (level === 1 && xp < 1)) && laserActive) laserActive = false;
+  if ((p.health < 1 || xp < 1) && laserActive) laserActive = false;
 
   draw();
 
@@ -2294,4 +2344,7 @@ window.debug = {
   drops,
   projectiles,
   Enemy,
+  Spawner,
+  spawners,
+  rooms,
 };
