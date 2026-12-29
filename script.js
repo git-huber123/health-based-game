@@ -286,7 +286,7 @@ function getEnemyType() {
 }
 
 class Enemy {
-  constructor(x, y, type = null, enemyFunction = null, data = {}) {
+  constructor(x, y, type = null, enemyFunction = null, data = {}, deathFunction = null) {
     if (!type) {
       type = getEnemyType();
     }
@@ -333,6 +333,8 @@ class Enemy {
         }
       };
     }
+
+    this.deathFunction = deathFunction;
 
     const values = enemyTypes[type];
     this.originalValues = {};
@@ -558,13 +560,17 @@ function checkCollisions(x, y, radius, returnTile = false) {
   return false;
 }
 
-function spawnEnemy(minDist = 0, { type = null, r = null, eFunc = null, data = {} }) {
+function randomDecimal(min, max) {
+  return r(min, max); // wrapper for spawnEnemy() where r() is a variable
+}
+
+function spawnEnemy(minDist = 0, { type = null, r = null, eFunc = null, deathFunc = null, data = {} } = {}, forbiddenRooms = []) {
   let room = r;
   const enemyType = type ?? getEnemyType();
   if (!room) {
     for (let i = 0; i < 100; i++) {
       room = rooms[random(0, rooms.length, false)];
-      if (room.cleared) continue;
+      if (room.cleared || forbiddenRooms.includes(room)) continue;
       if (enemyType === "boss") {
         if (!room.hasBoss) {
           room.hasBoss = true;
@@ -574,20 +580,20 @@ function spawnEnemy(minDist = 0, { type = null, r = null, eFunc = null, data = {
     }
   }
 
-  let x = r(room.sx, room.ex);
-  let y = r(room.sy, room.ey);
+  let x = randomDecimal(room.sx, room.ex);
+  let y = randomDecimal(room.sy, room.ey);
   for (let i = 0; i < 100; i++) {
     const dx = x - p.x;
     const dy = y - p.y;
     if (!getTile(Math.floor(x), Math.floor(y)).hasHitbox && dx * dx + dy * dy >= minDist * minDist && !checkCollisions(x, y, 0.5)) break;
-    x = r(room.sx, room.ex);
-    y = r(room.sy, room.ey);
+    x = randomDecimal(room.sx, room.ex);
+    y = randomDecimal(room.sy, room.ey);
   }
-  enemies.push(new Enemy(x, y, enemyType, eFunc, data));
+  enemies.push(new Enemy(x, y, enemyType, eFunc, data, deathFunc));
 }
 
 for (let i = 0; i < enemyCount; i++) {
-  spawnEnemy(5);
+  spawnEnemy(5, {}, [rooms[0]]);
 }
 
 let displayHealth = p.health;
@@ -653,7 +659,7 @@ class Spawner {
     this.x = room.mx;
     this.y = room.my;
     this.lastSpawn = performance.now();
-    this.hp = 50;
+    this.hp = 250;
     this.room = room;
     const minD = Math.min(room.mx - room.sx, room.my - room.sy);
     this.radius = minD * 0.75;
@@ -664,97 +670,161 @@ class Spawner {
     this.attackable = false;
     this.radius = 1;
     this.uuid = crypto.randomUUID();
+    [this.sx, this.sy] = worldToScreen(this.x, this.y);
+    this.color = rgb(random(50, 200), random(50, 200), random(50, 200));
+    this.spawnsKilled = 0;
   }
 
   check() {
     const dx = this.x - p.x;
     const dy = this.y - p.y;
-    if (dx * dx + dy * dy <= this.radius * this.radius) this.active = true;
-    createMapRect(this.room.sx - 1, this.room.sy - 1, this.room.ex + 1, this.room.ey + 1, "border");
-    createMapRect(this.room.sx, this.room.sy, this.room.ex, this.room.ey, "background");
+    if (dx * dx + dy * dy <= this.radius * this.radius) {
+      this.active = true;
+      createMapRect(this.room.sx - 1, this.room.sy - 1, this.room.ex + 1, this.room.ey + 1, "border");
+      createMapRect(this.room.sx, this.room.sy, this.room.ex, this.room.ey, "background");
+    }
   }
 
-  run() {
+  update() {
     if (!this.active) {
       this.check();
     }
     if (this.active && !this.finished) {
       switch (this.stage) {
         case 1: {
-          if (this.spawns > 10) {
+          if (this.spawns < 10) {
+            spawnEnemy(2, {
+              type: "normal",
+              r: this.room,
+              data: {
+                spawnerUUID: this.uuid,
+              },
+              deathFunc() {
+                for (const s of spawners) {
+                  if (s.uuid === this.data.spawnerUUID) s.spawnsKilled += 1;
+                }
+              },
+            });
+            this.spawns += 1;
+          } else if (this.spawnsKilled >= 10) {
             this.stage = 2;
             this.spawns = 0;
+            this.spawnsKilled = 0;
           }
-          spawnEnemy(2, { type: "normal", r: this.room });
-          this.spawns += 1;
+
           break;
         }
 
         case 2: {
-          if (this.spawns > 6) {
+          if (this.spawns < 6) {
+            spawnEnemy(2, {
+              type: r(0, 1) > 0.5 ? "buff" : "translucent",
+              r: this.room,
+              data: {
+                spawnerUUID: this.uuid,
+              },
+              deathFunc() {
+                for (const s of spawners) {
+                  if (s.uuid === this.data.spawnerUUID) s.spawnsKilled += 1;
+                }
+              },
+            });
+            this.spawns += 1;
+          } else if (this.spawnsKilled >= 6) {
             this.stage = 3;
             this.spawns = 0;
+            this.spawnsKilled = 0;
           }
-          spawnEnemy(2, { type: r(0, 1) > 0.5 ? "buff" : "translucent", r: this.room });
-          this.spawns += 1;
+
           break;
         }
 
         case 3: {
-          if (this.spawns > 4) {
+          if (this.spawns < 5) {
+            spawnEnemy(2, {
+              type: "bomber",
+              r: this.room,
+              data: {
+                spawnerUUID: this.uuid,
+              },
+              deathFunc() {
+                for (const s of spawners) {
+                  if (s.uuid === this.data.spawnerUUID) s.spawnsKilled += 1;
+                }
+              },
+            });
+            this.spawns += 1;
+          } else if (this.spawnsKilled >= 5) {
             this.stage = 4;
             this.spawns = 0;
+            this.spawnsKilled = 0;
           }
-          spawnEnemy(2, { type: "bomber", r: this.room });
-          this.spawns += 1;
+
           break;
         }
 
         case 4: {
-          if (this.spawns > 1) {
+          if (this.spawns < 2) {
+            spawnEnemy(2, {
+              type: "boss",
+              r: this.room,
+              deathFunc() {
+                for (const s of spawners) {
+                  if (s.uuid === this.data.spawnerUUID) s.spawnsKilled += 1;
+                }
+              },
+              data: {
+                spawnerUUID: this.uuid,
+              },
+            });
+            this.spawns += 1;
+          } else if (this.spawnsKilled >= 2) {
+            this.attackable = true;
             this.finished = true;
           }
-          spawnEnemy(2, {
-            type: "boss",
-            r: this.room,
-            eFunc() {
-              if (this.health <= 0) {
-                for (const s of spawners) {
-                  if (s.uuid === this.data.spawnerUUID) s.attackable = true;
-                }
-              }
-            },
-            data: {
-              spawnerUUID: this.uuid,
-            },
-          });
-          this.spawns += 1;
+
           break;
         }
       }
     }
 
     if (this.finished && this.attackable) {
+      console.log("finished");
       for (const p of projectiles) {
-        if (p.hits > 0 && checkCircleCollision({ x1: p.x, y1: p.y, r1: p.radius, x2: this.x, y2: this.y, r2: this.radius })) {
+        if (p.hits > 0 && p.owner === "player" && checkCircleCollision({ x1: p.x, y1: p.y, r1: p.radius / tileSize, x2: this.x, y2: this.y, r2: this.radius })) {
           p.hits -= 1;
           this.hp -= p.damage;
         }
       }
       if (this.hp <= 0) {
-        for (let i = 0; i < 10; i++) {
-          drops.push(
-            new Drop({ x: this.x + random(0, 2) - 1, y: this.y + random(0, 2) - 1, health: random(2, 6), color: rgb(random(100, 255), random(100, 255), random(100, 255)), text: "SPAWNER DROP" }),
-          );
+        const count = random(8, 15);
+        for (let i = 0; i < count; i++) {
+          const x = this.x + random(0, 2) - 1;
+          const y = this.y + random(0, 2) - 1;
+          const colorVals = rgb(random(100, 255), random(100, 255), random(100, 255), true);
+          const color = rgb(colorVals.r, colorVals.g, colorVals.b);
+          drops.push(new Drop({ x, y, health: random(3, 6), color, text: new PopupText(x, y - 0.5, "SPAWNER DROP", colorVals, false) }));
           xp += 100;
         }
+        createMapRect(this.room.sx - 1, this.room.sy - 1, this.room.ex + 1, this.room.ey + 1, "wall");
+        createMapRect(this.room.sx, this.room.sy, this.room.ex, this.room.ey, "background");
+        return true; // will be checked in loop() and then deleted from spawners[]
       }
     }
+    return false;
+  }
+
+  draw() {
+    [this.sx, this.sy] = worldToScreen(this.x, this.y);
+    arc(this.sx, this.sy, this.radius * 1.05 * tileSize, 0, Math.PI * 2 * (this.hp / 250), "white");
+    circle(this.sx, this.sy, this.radius * tileSize, this.color);
+    if (!this.attackable) circle(this.sx, this.sy, this.radius * 1.25 * tileSize, rgba(255, 255, 255, 0.25));
   }
 }
 
-for (const r of rooms) {
-  spawners.push(new Spawner(r));
+const lastRoomIdx = rooms.length - 1;
+for (let i = 0; i < 3; i++) {
+  spawners.push(new Spawner(rooms[lastRoomIdx - i]));
 }
 
 let mouse = 0; // 0 degrees
@@ -1361,6 +1431,10 @@ function drawEnemyOnMinimap(e) {
   circle(minimapSX + e.x * minimapSize, minimapSY + e.y * minimapSize, minimapSize / 2, rgba(e.colorVals.r, e.colorVals.g, e.colorVals.b, e.colorVals.a));
 }
 
+function drawSpawnerOnMinimap(s) {
+  circle(minimapSX + s.x * minimapSize, minimapSY + s.y * minimapSize, minimapSize, s.color);
+}
+
 function drawMinimap() {
   for (let x = 0; x < rowCount; x++) {
     for (let y = 0; y < colCount; y++) {
@@ -1416,6 +1490,10 @@ function draw() {
     circle(x, y, d.radius, d.color);
     drawBloomHalo(x, y, d.radius * 1.75, d.color);
     d.popupText.draw();
+  }
+
+  for (const s of spawners) {
+    s.draw();
   }
 
   const [px, py] = worldToScreen(p.x, p.y);
@@ -1491,6 +1569,10 @@ function draw() {
   drawPlayerOnMinimap();
   for (const e of enemies) {
     drawEnemyOnMinimap(e);
+  }
+
+  for (const s of spawners) {
+    drawSpawnerOnMinimap(s);
   }
 
   // other screeens (overlayed on top)
@@ -1570,6 +1652,7 @@ function draw() {
 
 function killEnemy(i, giveXP = true, doVFX = true, canDropHealth = true) {
   const e = enemies[i];
+  if (e.deathFunction) e.deathFunction();
   enemies.splice(i, 1);
   if (giveXP) xp += e.xp;
   if (doVFX) {
@@ -1682,7 +1765,6 @@ function updateEnemies() {
   });
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
-    if (e.enemyFunction) e.enemyFunction();
 
     if (e.health <= 0) {
       killEnemy(i, e?.deathInfo?.giveXP ?? true);
@@ -1719,6 +1801,8 @@ function updateEnemies() {
     const pdx = p.x - e.x;
     const pdy = p.y - e.y;
     const playerDist = Math.sqrt(pdx * pdx + pdy * pdy);
+
+    if (e.enemyFunction) e.enemyFunction();
 
     //if (tile.dist >= 25) continue;
     // const dx = p.x - e.x;
@@ -2018,6 +2102,11 @@ function loop() {
         if (!r.cleared) console.log("cleared");
         r.cleared = true;
       }
+    }
+
+    for (let k = spawners.length - 1; k >= 0; k--) {
+      const s = spawners[k];
+      if (s.update()) spawners.splice(k, 1);
     }
 
     attackCooldown -= 1;
