@@ -217,7 +217,7 @@ const enemyTypes = {
     xp: 5,
   },
   buff: {
-    health: 35,
+    health: 30,
     damage: 8,
     color: rgb(50, 62, 192, true),
     speed: baseSpeed - 0.03,
@@ -244,6 +244,13 @@ const enemyTypes = {
     speed: baseSpeed - 0.04,
     xp: 12,
   },
+  boss: {
+    health: 150,
+    damage: 15,
+    color: rgb(3, 235, 50, true),
+    speed: baseSpeed - 0.06,
+    xp: 100,
+  },
 };
 
 for (const [k, v] of Object.entries(enemyTypes)) {
@@ -260,7 +267,7 @@ const maxLevel = 15;
 class Enemy {
   constructor(x, y, type = null) {
     if (!type) {
-      const randomNumber = random(0, 100);
+      const randomNumber = r(0, 100);
 
       if (randomNumber < 45) {
         type = "normal";
@@ -270,8 +277,11 @@ class Enemy {
         type = "translucent";
       } else if (randomNumber < 92) {
         type = "bomber";
-      } else if (randomNumber < 100) {
+      } else if (randomNumber < 99) {
         type = "shooter";
+      } else if (randomNumber < 100) {
+        type = "boss";
+        console.log("boss!");
       }
     }
 
@@ -280,6 +290,40 @@ class Enemy {
     if (this.type === "shooter") {
       this.cooldown = random(60, 120);
       this.currentCooldown = 0;
+    }
+
+    if (this.type === "boss") {
+      this.lastEnemySpawn = performance.now();
+      this.enemyFunction = function () {
+        if (performance.now() - this.lastEnemySpawn > 5000) {
+          const maxOffset = 3;
+          let xo = random(0, maxOffset * 2) - maxOffset;
+          let yo = random(0, maxOffset * 2) - maxOffset;
+          const dirs = [
+            [-1, -1],
+            [-1, 0],
+            [-1, 1],
+            [0, -1],
+            [0, 0],
+            [0, 1],
+            [1, -1],
+            [1, 0],
+            [1, 1],
+          ];
+          for (let i = 0; i < 100; i++) {
+            let valid = true;
+            for (const [x, y] of dirs) {
+              if (getTile(Math.floor(this.x + xo + x), Math.floor(this.y + yo + y)).hasHitbox) valid = false;
+            }
+            if (valid) break;
+            xo = random(0, maxOffset * 2) - maxOffset;
+            yo = random(0, maxOffset * 2) - maxOffset;
+          }
+          enemies.push(new Enemy(this.x + xo, this.y + yo, "normal"));
+          this.lastEnemySpawn = performance.now();
+          console.log("spawned");
+        }
+      };
     }
 
     const values = enemyTypes[type];
@@ -702,8 +746,8 @@ const levelUpOptions = [
       p.maxHealth -= this.getCost();
       this.level += 1;
       p.health = Math.min(p.maxHealth, p.health);
-      upgradeMods.knockbackBlast = this.getCurrentEffect[0];
-      upgradeMods.knockbackBlastCooldown = this.getCurrentEffect[1];
+      upgradeMods.knockbackBlast = this.getCurrentEffect()[0];
+      upgradeMods.knockbackBlastCooldown = this.getCurrentEffect()[1];
     },
   },
 ];
@@ -1130,6 +1174,7 @@ function handleInput() {
   }
 
   if (keys.e && upgradeMods.knockbackBlast > 0 && knockbackBlastCooldown <= 0) {
+    console.log("knockback");
     explosion(p.x, p.y, upgradeMods.knockbackBlast, { damaging: false });
     shockwaves.push(new Shockwave({ x: p.x, y: p.y, ttl: 50, spawned: performance.now(), color: "white", radius: 0, targetRadius: upgradeMods.knockbackBlast }));
     knockbackBlastCooldown = upgradeMods.knockbackBlastCooldown;
@@ -1529,7 +1574,7 @@ function updateEnemies() {
       const rdy = e.y - ly;
       const rd = rdx * rdx + rdy * rdy;
       console.log(rd);
-      if (rd < 1.25) e.health -= 0.06;
+      if (rd < 1.25) e.health -= 0.2;
     }
 
     const tile = readBFS(Math.floor(e.x), Math.floor(e.y));
@@ -1539,7 +1584,9 @@ function updateEnemies() {
     const pdy = p.y - e.y;
     const playerDist = Math.sqrt(pdx * pdx + pdy * pdy);
 
-    if (tile.dist >= 25) continue;
+    if (e.enemyFunction) e.enemyFunction();
+
+    //if (tile.dist >= 25) continue;
     // const dx = p.x - e.x;
     // const dy = p.y - e.y;
     // const dist = Math.sqrt(dx * dx + dy * dy);
@@ -2008,3 +2055,13 @@ function loop() {
 
 switchScreen("game");
 requestAnimationFrame(loop);
+
+window.debug = {
+  p,
+  enemies,
+  getTile,
+  setTile,
+  drops,
+  projectiles,
+  Enemy,
+};
