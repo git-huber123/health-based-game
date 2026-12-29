@@ -264,25 +264,31 @@ for (const [k, v] of Object.entries(enemyTypes)) {
 let level = 1;
 const maxLevel = 15;
 
+function getEnemyType() {
+  let type = "normal";
+  const randomNumber = r(0, 100);
+
+  if (randomNumber < 45) {
+    type = "normal";
+  } else if (randomNumber < 72) {
+    type = "buff";
+  } else if (randomNumber < 84) {
+    type = "translucent";
+  } else if (randomNumber < 92) {
+    type = "bomber";
+  } else if (randomNumber < 99) {
+    type = "shooter";
+  } else if (randomNumber < 100) {
+    type = "boss";
+    console.log("boss!");
+  }
+  return type;
+}
+
 class Enemy {
   constructor(x, y, type = null) {
     if (!type) {
-      const randomNumber = r(0, 100);
-
-      if (randomNumber < 45) {
-        type = "normal";
-      } else if (randomNumber < 72) {
-        type = "buff";
-      } else if (randomNumber < 84) {
-        type = "translucent";
-      } else if (randomNumber < 92) {
-        type = "bomber";
-      } else if (randomNumber < 99) {
-        type = "shooter";
-      } else if (randomNumber < 100) {
-        type = "boss";
-        console.log("boss!");
-      }
+      type = getEnemyType();
     }
 
     this.type = type;
@@ -482,7 +488,7 @@ function createRooms(count) {
         break;
       }
     }
-    rooms.push({ sx: x, sy: y, ex: x + w, ey: y + h, mx: Math.round(x + w / 2), my: Math.round(y + h / 2) });
+    rooms.push({ sx: x, sy: y, ex: x + w, ey: y + h, mx: Math.round(x + w / 2), my: Math.round(y + h / 2), hasSpawner: false, hasBoss: false, cleared: false });
   }
 
   for (const r of rooms) {
@@ -551,14 +557,27 @@ function checkCollisions(x, y, radius, returnTile = false) {
 }
 
 function spawnEnemy(minDist = 0) {
-  let x = random(1, rowCount - 2);
-  let y = random(1, colCount - 2);
+  let room;
+  const enemyType = getEnemyType();
+  for (let i = 0; i < 100; i++) {
+    room = rooms[random(0, rooms.length, false)];
+    if (room.cleared) continue;
+    if (enemyType === "boss") {
+      if (!room.hasBoss) {
+        room.hasBoss = true;
+        break;
+      }
+    } else break;
+  }
+
+  let x = r(room.sx, room.ex);
+  let y = r(room.sy, room.ey);
   for (let i = 0; i < 100; i++) {
     const dx = x - p.x;
     const dy = y - p.y;
-    if (!getTile(x, y).hasHitbox && dx * dx + dy * dy >= minDist * minDist && !checkCollisions(x, y, 0.5)) break;
-    x = random(1, rowCount - 2);
-    y = random(1, colCount - 2);
+    if (!getTile(Math.floor(x), Math.floor(y)).hasHitbox && dx * dx + dy * dy >= minDist * minDist && !checkCollisions(x, y, 0.5)) break;
+    x = r(room.sx, room.ex);
+    y = r(room.sy, room.ey);
   }
   enemies.push(new Enemy(x, y));
 }
@@ -620,6 +639,15 @@ class PopupText {
     } else {
       return false;
     }
+  }
+}
+
+const spawners = [];
+
+class Spawner {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
   }
 }
 
@@ -1877,6 +1905,13 @@ function loop() {
       cachedBfsX = Math.floor(p.x);
       cachedBfsY = Math.floor(p.y);
       cachedBfsMap = getBfsMap();
+    }
+
+    for (const r of rooms) {
+      if (p.x >= r.sx && p.x <= r.ex && p.y >= r.sy && p.y <= r.ey) {
+        if (!r.cleared) console.log("cleared");
+        r.cleared = true;
+      }
     }
 
     attackCooldown -= 1;
