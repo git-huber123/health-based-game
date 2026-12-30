@@ -1,4 +1,6 @@
-function inputToOutput(inputs = [], weights = [], neuronMap = [20, 14, 7]) {
+const map = [20, 14, 7];
+
+function inputToOutput(inputs = [], weights = [], neuronMap = map) {
   // inputs are the input numbers, weights are the things that I'll tweak, and neuronMap just holds how many inputs, middle nodes, and outputs there are
   if (inputs.length !== neuronMap[0]) return;
   const nums = [inputs];
@@ -21,3 +23,5 @@ function inputToOutput(inputs = [], weights = [], neuronMap = [20, 14, 7]) {
 
   return nums[nums.length - 1]; // last set is the output
 }
+
+function createWeights(nueronMap = map) {}
