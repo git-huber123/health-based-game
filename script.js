@@ -1,3 +1,8 @@
+let fakeTime = 0;
+performance.now = () => {
+  return fakeTime;
+};
+
 function rgb(r, g, b, rawVals = false) {
   r = cap(r, { min: 0, max: 255 });
   g = cap(g, { min: 0, max: 255 });
@@ -149,7 +154,7 @@ const ctx = canvas.getContext("2d");
 const rowCount = 100;
 const colCount = 100;
 
-const res = 3; // default resolution is 1, performance-friendly is 0.75, potato mode is 0.5, 2 and 3 are like ultra-clean
+const res = 5; // default resolution is 1, performance-friendly is 0.75, potato mode is 0.5, 2 and 3 are like ultra-clean
 canvas.width = 1280 * res;
 canvas.height = 720 * res;
 const tileSize = 40 * res;
@@ -821,7 +826,7 @@ class Spawner {
         }
         createMapRect(this.room.sx - 1, this.room.sy - 1, this.room.ex + 1, this.room.ey + 1, "wall");
         createMapRect(this.room.sx, this.room.sy, this.room.ex, this.room.ey, "background");
-        return true; // will be checked in loop() and then deleted from spawners[]
+        return true; // will be checked in loop\(\) and then deleted from spawners[]
       }
     }
     return false;
@@ -2061,6 +2066,7 @@ function getLevelUpChoices(level) {
 }
 
 function loop() {
+  fakeTime += 16.67; // simulating performance.now()
   const dt = performance.now() - lastFrame;
   lastFrame = performance.now();
 
@@ -2226,7 +2232,7 @@ function loop() {
             }
             spawners[i] = new Spawner(spawners[i].room);
           }
-          p.maxHealth /= 2;
+          p.maxHealth = Math.floor(p.maxHealth / 2);
           xp = 0;
           level = 1;
           xpReq = 25;
