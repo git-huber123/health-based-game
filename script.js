@@ -3,6 +3,10 @@ performance.now = () => {
   return fakeTime;
 };
 
+const isTrainingAi = false;
+let frameCount = isTrainingAi ? 30 : 1;
+let isWatchingAiLive = false;
+
 function rgb(r, g, b, rawVals = false) {
   r = cap(r, { min: 0, max: 255 });
   g = cap(g, { min: 0, max: 255 });
@@ -438,7 +442,7 @@ function setTile(x, y, tile) {
     map[y][x] = tile;
 
     cachedBfsX = -1;
-    drawMinimapTile(x, y);
+    if (!isTrainingAi) drawMinimapTile(x, y);
   } // to force map recalculation
 }
 
@@ -483,6 +487,7 @@ const rooms = [];
 
 function createRooms(count) {
   const claimedMap = {};
+  rooms.length = 0;
   for (let i = 0; i < count; i++) {
     let x, y, w, h;
     for (let j = 0; j < 100; j++) {
@@ -1052,6 +1057,8 @@ let upgradeMods = {
   knockbackBlastCooldown: 0,
 };
 
+const originalUpgradeMods = structuredClone(upgradeMods);
+
 let clickableBtns = [];
 
 let knockbackBlastCooldown = 0;
@@ -1159,11 +1166,12 @@ function normalizeKeyEvent(e) {
 }
 
 document.addEventListener("keydown", (e) => {
-  keys[normalizeKeyEvent(e)] = true;
+  if (!isTrainingAi) keys[normalizeKeyEvent(e)] = true;
+  if (isTrainingAi && normalizeKeyEvent(e) === "t") isWatchingAiLive = !isWatchingAiLive;
 });
 
 document.addEventListener("keyup", (e) => {
-  keys[normalizeKeyEvent(e)] = false;
+  if (!isTrainingAi) keys[normalizeKeyEvent(e)] = false;
 });
 
 document.addEventListener("mousemove", (e) => {
@@ -2249,7 +2257,7 @@ function loop() {
   p.health = Math.round(Math.min(p.maxHealth, p.health) * 100) / 100;
   if ((p.health < 1 || xp < 1) && laserActive) laserActive = false;
 
-  if (!isTrainingAi) draw();
+  if (!isTrainingAi || isWatchingAiLive) draw();
 
   const [px, py] = worldToScreen(p.x, p.y);
   const dx = mouseX - px;
@@ -2337,25 +2345,124 @@ function loop() {
   }
 }
 
-const isTrainingAi = false;
-const frameCount = isTrainingAi ? 30 : 1;
+import { inputToOutput, createWeights, mutateWeights, generateInputs, handleOutputs } from "./ai.js";
 
-const runAi
+const savedData = JSON.parse(localStorage.getItem("aiData"));
+let allWeights = savedData?.weights ?? [];
+const generationSize = 30;
 
-function frame() {
+if (!savedData) {
+  for (let i = 0; i < generationSize; i++) {
+    allWeights.push({ weights: createWeights(), score: 0 });
+  }
+}
+
+let currentAiData = { framesAlive: 0, alive: true, weights: allWeights[0].weights, startX: p.x, startY: p.y };
+let currentAiNum = 0;
+let currentGeneration = savedData?.generation ?? 0;
+
+function aiFrame() {
+  if (isTrainingAi) frameCount = !isWatchingAiLive ? 30 : 1;
   for (let i = 0; i < frameCount; i++) {
+    const inputData = generateInputs({ map, enemies, player: p, projectiles, dashCooldown, upgradeMods, knockbackBlastCooldown });
+    const outputData = inputToOutput(inputData, currentAiData.weights);
+    const [px, py] = worldToScreen(p.x, p.y);
+    const moves = handleOutputs({ outputArr: outputData, px, py, screenWidth: canvas.width, screenHeight: canvas.height });
+    for (const [k, v] of Object.entries(moves.keys)) {
+      keys[k] = v;
+    }
+
+    [mouseX, mouseY] = [moves.mouseX, moves.mouseY];
+    mouseDown = moves.mouseDown;
+
     loop();
-    if (isTrainingAi) {
-      if (currentScreen === "gameTransition") switchScreen("game", false);
+
+    if (currentScreen === "gameTransition") switchScreen("game", false);
+    if (currentScreen === "game") currentAiData.framesAlive += 1;
+    if (currentScreen === "gameOver") {
+      currentAiData.alive = false;
+      break;
+    }
+    if (currentScreen === "levelup") {
+      let found = false;
+      for (let i = 0; i < levelupChoices.length; i++) {
+        const choice = levelupChoices[i];
+        if (choice.canBuy() && p.maxHealth - choice.getCost() >= 30) {
+          clickableBtns[i].clickFunction();
+          found = true;
+          break;
+        }
+      }
+      if (!found) clickableBtns[3].clickFunction(); // the back to game button
+    }
+    if (currentAiData.framesAlive > 3600) {
+      currentAiData.alive = false;
+      break;
     }
   }
-  if (!isTrainingAi) requestAnimationFrame(frame);
-  if (isTrainingAi)
+
+  if (currentAiData.alive) {
+  } else {
+    allWeights[currentAiNum].score = currentAiData.framesAlive * 0.1 + xp * 5 + level * 200 + Math.sqrt((p.x - currentAiData.startX) ** 2 + (p.y - currentAiData.startY) ** 2) * 10;
+    p.health = 100;
+    p.maxHealth = 100;
+    xp = 0;
+    level = 1;
+    xpReq = 25;
+    for (let i = 0; i < levelUpOptions.length; i++) {
+      levelUpOptions[i].level = 0;
+    }
+    upgradeMods = structuredClone(originalUpgradeMods);
+    createMapRect(0, 0, rowCount - 1, colCount - 1, "border");
+    createMapRect(1, 1, rowCount - 2, colCount - 2, "wall");
+    createRooms(random(10, 14));
+    spawners.length = 0;
+    const lastRoomIdx = rooms.length - 1;
+    for (let i = 0; i < 3; i++) {
+      spawners.push(new Spawner(rooms[lastRoomIdx - i]));
+    }
+    enemies.length = 0;
+    projectiles.length = 0;
+    drops.length = 0;
+    clickableBtns = [];
+    const count = random(50, 75);
+    for (let i = 0; i < count; i++) {
+      spawnEnemy(5, {}, [rooms[0]]);
+    }
+    [p.x, p.y] = [rooms[0].mx, rooms[0].my];
+
+    currentAiNum += 1;
+    if (currentAiNum >= generationSize) {
+      currentAiNum = 0;
+      currentGeneration += 1;
+      console.log("Gen", currentGeneration, "Best:", Math.round(Math.max(...allWeights.map((a) => a.score))));
+      const top = allWeights.sort((a, b) => b.score - a.score).slice(0, 6);
+      allWeights = [structuredClone(top[0]), structuredClone(top[1])];
+      while (allWeights.length < 30) {
+        allWeights.push({ weights: mutateWeights(top[random(0, 5, true)].weights) });
+      }
+      for (let i = 0; i < allWeights.length; i++) {
+        allWeights[i].score = 0;
+      }
+      localStorage.setItem("aiData", JSON.stringify({ generation: currentGeneration, weights: allWeights }));
+    }
+    currentAiData = { framesAlive: 0, alive: true, weights: allWeights[currentAiNum].weights, startX: p.x, startY: p.y };
+    switchScreen("game", false);
+  }
+  requestAnimationFrame(aiFrame);
+}
+
+function gameWrapper() {
+  loop();
+  requestAnimationFrame(gameWrapper);
 }
 
 switchScreen("game");
-requestAnimationFrame(frame);
-
+if (isTrainingAi) {
+  requestAnimationFrame(aiFrame);
+} else {
+  requestAnimationFrame(gameWrapper);
+}
 window.debug = {
   p,
   enemies,

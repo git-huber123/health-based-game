@@ -1,6 +1,6 @@
 const defaultNeuronMap = [21, 14, 7];
 
-function inputToOutput(inputs = [], weights = [], neuronMap = defaultNeuronMap) {
+export function inputToOutput(inputs = [], weights = [], neuronMap = defaultNeuronMap) {
   // inputs are the input numbers, weights are the things that I'll tweak, and neuronMap just holds how many inputs, middle nodes, and outputs there are
   if (inputs.length !== neuronMap[0]) return;
   const nums = [inputs];
@@ -24,7 +24,7 @@ function inputToOutput(inputs = [], weights = [], neuronMap = defaultNeuronMap) 
   return nums[nums.length - 1]; // last set is the output
 }
 
-function createWeights(nmap = defaultNeuronMap) {
+export function createWeights(nmap = defaultNeuronMap) {
   // [20, 14, 7]
   const weights = [];
   // structure is [layer][output neuron][input neuron]
@@ -43,7 +43,7 @@ function createWeights(nmap = defaultNeuronMap) {
   return weights;
 }
 
-function mutateWeights(weights, rate = 0.1, maxAmount = 0.2) {
+export function mutateWeights(weights, rate = 0.1, maxAmount = 0.2) {
   let mutated = [];
   for (const layer of weights) {
     let newLayer = [];
@@ -60,7 +60,7 @@ function mutateWeights(weights, rate = 0.1, maxAmount = 0.2) {
   return mutated;
 }
 
-function scanMap(map, enemies, px, py) {
+export function scanMap(map, enemies, px, py) {
   const freq = 12; // 12 scans, out of 360 deg
   const anglePer = (Math.PI * 2) / freq;
   const rawScans = [];
@@ -100,7 +100,7 @@ function scanMap(map, enemies, px, py) {
   return rawScans;
 }
 
-function generateInputs({ map, enemies, player, projectiles, dashCooldown, upgradeMods }) {
+export function generateInputs({ map, enemies, player, projectiles, dashCooldown, upgradeMods, knockbackBlastCooldown }) {
   // slots 1 - 12: scanning the map
   // slot 13 & 14: closest enemy
   // slot 15: bomber alert
@@ -161,7 +161,7 @@ function generateInputs({ map, enemies, player, projectiles, dashCooldown, upgra
   return inputs;
 }
 
-function handleOutputs({ outputArr, px, py, screenWidth, screenHeight }) {
+export function handleOutputs({ outputArr, px, py, screenWidth, screenHeight }) {
   // idx 0: move x
   // idx 1: move y
   // idx 2: aim x
@@ -188,25 +188,24 @@ function handleOutputs({ outputArr, px, py, screenWidth, screenHeight }) {
   return output;
 }
 
-function runAi(weights) {}
+// deprecated function, I don't think it'll get used since this stuff has to be done in the main script loop
+// export function runGeneration(allWeights) {
+//   const data = [];
+//   const count = 30;
+//   for (let i = 0; i < count; i++) {
+//     data.push({ score: runAi(allWeights[i]), weights: allWeights[i] }); // returns the fitness score
+//   }
+//   data.sort((a, b) => b.score - a.score);
 
-function runGeneration(allWeights) {
-  const data = [];
-  const count = 30;
-  for (let i = 0; i < count; i++) {
-    data.push({ score: runAi(allWeights[i]), weights: allWeights[i] }); // returns the fitness score
-  }
-  data.sort((a, b) => b.score - a.score);
-
-  const newData = [data[0].weights, data[1].weights];
-  const mutatersRaw = data.splice(2, count / 2 + 1); // splice till 1/2 of the remaining
-  const mutaters = [];
-  for (const item of mutatersRaw) {
-    mutaters.push(item.weights);
-  }
-  for (let i = 0; i < count / 2 + 1; i++) {
-    newData.push(mutateWeights(mutaters[i]), mutateWeights(mutaters[i]));
-  }
-  // so now a generation with the top 2, then next 14 mutated twice
-  return newData;
-}
+//   const newData = [data[0].weights, data[1].weights];
+//   const mutatersRaw = data.splice(2, count / 2 + 1); // splice till 1/2 of the remaining
+//   const mutaters = [];
+//   for (const item of mutatersRaw) {
+//     mutaters.push(item.weights);
+//   }
+//   for (let i = 0; i < count / 2 + 1; i++) {
+//     newData.push(mutateWeights(mutaters[i]), mutateWeights(mutaters[i]));
+//   }
+//   // so now a generation with the top 2, then next 14 mutated twice
+//   return newData;
+// }
