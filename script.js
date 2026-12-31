@@ -3,9 +3,9 @@ performance.now = () => {
   return fakeTime;
 };
 
-const isTrainingAi = false;
-let frameCount = isTrainingAi ? 30 : 1;
-let isWatchingAiLive = false;
+const isTrainingAi = true;
+let isWatchingAiLive = true;
+let frameCount = isTrainingAi && !isWatchingAiLive ? 30 : 1;
 
 function rgb(r, g, b, rawVals = false) {
   r = cap(r, { min: 0, max: 255 });
@@ -339,7 +339,7 @@ class Enemy {
           for (let i = 0; i < 100; i++) {
             let valid = true;
             for (const [x, y] of dirs) {
-              if (getTile(Math.floor(this.x + xo + x), Math.floor(this.y + yo + y)).hasHitbox) valid = false;
+              if (getTile(Math.floor(this.x + xo + x), Math.floor(this.y + yo + y))?.hasHitbox) valid = false;
             }
             if (valid) break;
             xo = random(0, maxOffset * 2) - maxOffset;
@@ -583,7 +583,7 @@ function randomDecimal(min, max) {
   return r(min, max); // wrapper for spawnEnemy() where r() is a variable
 }
 
-function spawnEnemy(minDist = 0, { type = null, r = null, eFunc = null, deathFunc = null, data = {} } = {}, forbiddenRooms = []) {
+function spawnEnemy(minDist = 0, { type = null, r = null, eFunc = null, deathFunc = null, data = {}, rawEnemy = false } = {}, forbiddenRooms = []) {
   let room = r;
   const enemyType = type ?? getEnemyType();
   if (!room) {
@@ -608,11 +608,13 @@ function spawnEnemy(minDist = 0, { type = null, r = null, eFunc = null, deathFun
     x = randomDecimal(room.sx, room.ex);
     y = randomDecimal(room.sy, room.ey);
   }
-  enemies.push(new Enemy(x, y, enemyType, eFunc, data, deathFunc));
+  const enemy = new Enemy(x, y, enemyType, eFunc, data, deathFunc);
+  if (!rawEnemy) enemies.push(enemy);
+  if (rawEnemy) return enemy;
 }
 
 for (let i = 0; i < enemyCount; i++) {
-  spawnEnemy(5, {}, [rooms[0]]);
+  spawnEnemy(5, {}, isTrainingAi ? [] : [rooms[0]]);
 }
 
 let displayHealth = p.health;
@@ -1286,7 +1288,7 @@ function handleInput() {
       }*/
 
     if (mouseDown) {
-      if (thisClick - lastClick < 300 && performance.now() - thisClick > 150) {
+      if (thisClick - lastClick < 300 && performance.now() - thisClick > 150 && !isTrainingAi) {
         laserActive = true;
       } else {
         laserActive = false;
@@ -2028,6 +2030,10 @@ function updateProjectiles(cosmeticOnly = false) {
         ) {
           proj.hits -= 1;
           e.health -= proj.damage;
+          if (isTrainingAi) {
+            currentAiData.damage += proj.damage;
+            currentAiData.stuckStart = currentAiData.framesAlive;
+          }
         }
       }
     }
@@ -2351,19 +2357,33 @@ const savedData = JSON.parse(localStorage.getItem("aiData"));
 let allWeights = savedData?.weights ?? [];
 const generationSize = 30;
 
+let bestEver = savedData?.bestEver ?? { data: { weights: null, score: 0 } };
+if (bestEver.weights) bestEver = { data: structuredClone(bestEver) };
+
 if (!savedData) {
   for (let i = 0; i < generationSize; i++) {
     allWeights.push({ weights: createWeights(), score: 0 });
   }
 }
 
-let currentAiData = { framesAlive: 0, alive: true, weights: allWeights[0].weights, startX: p.x, startY: p.y };
+let currentAiData = { framesAlive: 0, alive: true, weights: allWeights[0].weights, startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, stuckStart: 0, damage: 0, damageTaken: 0 };
 let currentAiNum = 0;
 let currentGeneration = savedData?.generation ?? 0;
+
+let currentGenMap = structuredClone(map);
+let currentGenEnemiesVals = [];
+
+for (const e of enemies) {
+  currentGenEnemiesVals.push({ x: e.x, y: e.y, type: e.type });
+}
+
+let currentGenRooms = structuredClone(rooms);
 
 function aiFrame() {
   if (isTrainingAi) frameCount = !isWatchingAiLive ? 30 : 1;
   for (let i = 0; i < frameCount; i++) {
+    let startingHealth = p.health;
+    let startingMaxHealth = p.maxHealth;
     const inputData = generateInputs({ map, enemies, player: p, projectiles, dashCooldown, upgradeMods, knockbackBlastCooldown });
     const outputData = inputToOutput(inputData, currentAiData.weights);
     const [px, py] = worldToScreen(p.x, p.y);
@@ -2373,9 +2393,16 @@ function aiFrame() {
     }
 
     [mouseX, mouseY] = [moves.mouseX, moves.mouseY];
+    if (moves.mouseDown && !mouseDown) {
+      lastClick = thisClick;
+      thisClick = performance.now();
+    }
+    laserActive = false;
     mouseDown = moves.mouseDown;
 
     loop();
+
+    currentAiData.damageTaken += Math.max(0, startingHealth - p.health - (startingMaxHealth - p.maxHealth));
 
     if (currentScreen === "gameTransition") switchScreen("game", false);
     if (currentScreen === "game") currentAiData.framesAlive += 1;
@@ -2395,7 +2422,17 @@ function aiFrame() {
       }
       if (!found) clickableBtns[3].clickFunction(); // the back to game button
     }
-    if (currentAiData.framesAlive > 3600) {
+    if (currentAiData.framesAlive > 3600 * 5) {
+      // 5 simulated minutes
+      currentAiData.alive = false;
+      break;
+    }
+    if ((currentAiData.lastX - p.x) ** 2 + (currentAiData.lastY - p.y) ** 2 > 2) {
+      currentAiData.stuckStart = currentAiData.framesAlive;
+      currentAiData.lastX = p.x;
+      currentAiData.lastY = p.y;
+    }
+    if (currentAiData.framesAlive - currentAiData.stuckStart > 450) {
       currentAiData.alive = false;
       break;
     }
@@ -2403,7 +2440,17 @@ function aiFrame() {
 
   if (currentAiData.alive) {
   } else {
-    allWeights[currentAiNum].score = currentAiData.framesAlive * 0.1 + xp * 5 + level * 200 + Math.sqrt((p.x - currentAiData.startX) ** 2 + (p.y - currentAiData.startY) ** 2) * 10;
+    allWeights[currentAiNum].score = Math.max(
+      0,
+      currentAiData.damage * 2 -
+        currentAiData.damageTaken * 1.5 +
+        currentAiData.framesAlive * 0.035 +
+        xp * 15 +
+        (level - 1) * 200 +
+        Math.sqrt((p.x - currentAiData.startX) ** 2 + (p.y - currentAiData.startY) ** 2) * 0.05,
+    );
+    if (bestEver.data.score <= allWeights[currentAiNum].score)
+      bestEver = { data: structuredClone(allWeights[currentAiNum]), map: currentGenMap, rooms: currentGenRooms, enemies: currentGenEnemiesVals };
     p.health = 100;
     p.maxHealth = 100;
     xp = 0;
@@ -2413,40 +2460,82 @@ function aiFrame() {
       levelUpOptions[i].level = 0;
     }
     upgradeMods = structuredClone(originalUpgradeMods);
-    createMapRect(0, 0, rowCount - 1, colCount - 1, "border");
-    createMapRect(1, 1, rowCount - 2, colCount - 2, "wall");
-    createRooms(random(10, 14));
-    spawners.length = 0;
+    rooms.length = 0;
+    for (const r of structuredClone(currentGenRooms)) {
+      rooms.push(r);
+    }
+    map.length = 0;
+    for (const oldrow of structuredClone(currentGenMap)) {
+      const row = [];
+      for (const tile of oldrow) {
+        row.push(tile);
+      }
+      map.push(row);
+    }
+    cachedBfsX = -1;
+    enemies.length = 0;
+
+    for (const e of currentGenEnemiesVals) {
+      enemies.push(new Enemy(e.x, e.y, e.type));
+    }
     const lastRoomIdx = rooms.length - 1;
+    spawners.length = 0;
     for (let i = 0; i < 3; i++) {
       spawners.push(new Spawner(rooms[lastRoomIdx - i]));
     }
-    enemies.length = 0;
     projectiles.length = 0;
     drops.length = 0;
     clickableBtns = [];
-    const count = random(50, 75);
-    for (let i = 0; i < count; i++) {
-      spawnEnemy(5, {}, [rooms[0]]);
-    }
+
     [p.x, p.y] = [rooms[0].mx, rooms[0].my];
 
     currentAiNum += 1;
     if (currentAiNum >= generationSize) {
       currentAiNum = 0;
       currentGeneration += 1;
+
+      // for (const vals of currentGenEnemiesVals) {
+      //   currentGenEnemies.push(new Enemy(vals.x, vals.y, vals.type));
+      // }
+
+      createMapRect(0, 0, rowCount - 1, colCount - 1, "border");
+      createMapRect(1, 1, rowCount - 2, colCount - 2, "wall");
+      rooms.length = 0;
+      createRooms(random(10, 14));
+      currentGenMap = structuredClone(map);
+      currentGenRooms = structuredClone(rooms);
+
+      const eCount = random(50, 75);
+      enemies.length = 0;
+      for (let i = 0; i < eCount; i++) {
+        spawnEnemy(3, {});
+      }
+      currentGenEnemiesVals = [];
+
+      for (const e of enemies) {
+        currentGenEnemiesVals.push({ x: e.x, y: e.y, type: e.type });
+      }
+
       console.log("Gen", currentGeneration, "Best:", Math.round(Math.max(...allWeights.map((a) => a.score))));
+      localStorage.setItem(
+        "stats",
+        JSON.stringify([...JSON.parse(localStorage.getItem("stats") ?? "[]"), { generation: currentGeneration, score: Math.round(Math.max(...allWeights.map((a) => a.score))) }]),
+      );
       const top = allWeights.sort((a, b) => b.score - a.score).slice(0, 6);
       allWeights = [structuredClone(top[0]), structuredClone(top[1])];
-      while (allWeights.length < 30) {
+      while (allWeights.length < generationSize - 4) {
         allWeights.push({ weights: mutateWeights(top[random(0, 5, true)].weights) });
+      }
+      for (let i = 0; i < 4; i++) {
+        allWeights.push({ weights: createWeights() });
       }
       for (let i = 0; i < allWeights.length; i++) {
         allWeights[i].score = 0;
       }
-      localStorage.setItem("aiData", JSON.stringify({ generation: currentGeneration, weights: allWeights }));
+      localStorage.setItem("aiData", JSON.stringify({ generation: currentGeneration, weights: allWeights, bestEver }));
     }
-    currentAiData = { framesAlive: 0, alive: true, weights: allWeights[currentAiNum].weights, startX: p.x, startY: p.y };
+
+    currentAiData = { framesAlive: 0, alive: true, weights: allWeights[currentAiNum].weights, startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, stuckStart: 0, damage: 0, damageTaken: 0 };
     switchScreen("game", false);
   }
   requestAnimationFrame(aiFrame);

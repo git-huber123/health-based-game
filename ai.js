@@ -50,7 +50,7 @@ export function mutateWeights(weights, rate = 0.1, maxAmount = 0.2) {
     for (const outputNeuron of layer) {
       let newNeuron = [];
       for (let inputNeuron of outputNeuron) {
-        if (Math.random() < rate) inputNeuron = Math.max(-1, Math.min(1, inputNeuron + (Math.random() * maxAmount * 2 - maxAmount)));
+        if (Math.random() < rate) inputNeuron = Math.max(-3, Math.min(3, inputNeuron + (Math.random() * maxAmount * 2 - maxAmount)));
         newNeuron.push(inputNeuron);
       }
       newLayer.push(newNeuron);
@@ -176,7 +176,7 @@ export function handleOutputs({ outputArr, px, py, screenWidth, screenHeight }) 
   output.keys.w = outputArr[1] > 0.3; // deadzone same thing
   output.keys.s = outputArr[1] < -0.3;
 
-  output.mouseX = (screenWidth / 2) * outputArr[2] + px;
+  output.mouseX = (screenHeight / 2) * outputArr[2] + px;
   output.mouseY = (screenHeight / 2) * outputArr[3] + py;
 
   output.mouseDown = outputArr[4] > 0; // shoot if more than 0, if less than 0 then don't shoot
