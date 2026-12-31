@@ -2046,6 +2046,7 @@ function updateProjectiles(cosmeticOnly = false) {
       projectiles.splice(i, 1);
       if (collisionTile.breakable) {
         collisionTile.hp -= proj.damage;
+        if (isTrainingAi) currentAiData.stuckStart = currentAiData.framesAlive;
         if (collisionTile.hp <= 0) setTile(collisionTile.x, collisionTile.y, new Tile(collisionTile.x, collisionTile.y, tileTypes.background));
       }
 
@@ -2384,6 +2385,7 @@ let currentAiData = {
   diedFromStandingStill: false,
   visitedTiles: new Set(),
   died: false,
+  tooCloseFrames: 0,
 };
 let currentAiNum = 0;
 let currentGeneration = savedData?.generation ?? 0;
@@ -2411,14 +2413,33 @@ function aiFrame() {
       keys[k] = v;
     }
 
-    const sensitivity = 0.3;
+    const sensitivity = 0.05;
     keys.a = keys.a ? moves.moveX < 0 : moves.moveX < -sensitivity;
     keys.d = keys.d ? moves.moveX > 0 : moves.moveX > sensitivity;
     // ai was trained on inverted w and s keys so have to keep them
     keys.w = keys.w ? moves.moveY > 0 : moves.moveY > sensitivity;
     keys.s = keys.s ? moves.moveY < 0 : moves.moveY < -sensitivity;
 
-    [mouseX, mouseY] = [moves.mouseX, moves.mouseY];
+    let nearestEnemy = { dist: Infinity, dx: Infinity, dy: Infinity };
+    for (const e of enemies) {
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      const d = dx * dx + dy * dy;
+      if (d < nearestEnemy.dist) nearestEnemy = { dist: d, dx, dy };
+    }
+
+    if (nearestEnemy.dist < 36 || true) {
+      // overriding ai mouse aiming
+      [mouseX, mouseY] = worldToScreen(nearestEnemy.dx + p.x, nearestEnemy.dy + p.y);
+    } else {
+      [mouseX, mouseY] = [moves.mouseX, moves.mouseY];
+    }
+
+    if (nearestEnemy.dist < 16) {
+      // 4 tiles
+      currentAiData.tooCloseFrames += 1;
+    }
+
     if (moves.mouseDown && !mouseDown) {
       lastClick = thisClick;
       thisClick = performance.now();
@@ -2476,9 +2497,10 @@ function aiFrame() {
   } else {
     allWeights[currentAiNum].score = Math.max(
       0,
-      currentAiData.damage * 2 -
+      currentAiData.damage * 4 -
+        currentAiData.tooCloseFrames * 0.15 -
         currentAiData.damageTaken * 3.5 +
-        currentAiData.combatFrames * 0.2 +
+        currentAiData.combatFrames * 0.4 +
         currentAiData.framesAlive * 0.035 +
         rooms.filter((r) => r.cleared).length * 150 -
         (currentAiData.diedFromStandingStill ? 500 : 0) +
@@ -2509,7 +2531,7 @@ function aiFrame() {
       const eCount = random(50, 75);
       enemies.length = 0;
       for (let i = 0; i < eCount; i++) {
-        spawnEnemy(3, {});
+        spawnEnemy(6, {});
       }
       currentGenEnemiesVals = [];
 
@@ -2589,6 +2611,7 @@ function aiFrame() {
       diedFromStandingStill: false,
       visitedTiles: new Set(),
       died: false,
+      tooCloseFrames: 0,
     };
     switchScreen("game", false);
   }

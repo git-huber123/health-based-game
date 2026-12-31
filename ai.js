@@ -1,4 +1,4 @@
-const defaultNeuronMap = [21, 14, 7];
+const defaultNeuronMap = [21, 14, 5];
 
 export function inputToOutput(inputs = [], weights = [], neuronMap = defaultNeuronMap) {
   // inputs are the input numbers, weights are the things that I'll tweak, and neuronMap just holds how many inputs, middle nodes, and outputs there are
@@ -148,11 +148,13 @@ export function generateInputs({ map, enemies, player, projectiles, dashCooldown
     inputs.push(closestProj.dx / 15, closestProj.dy / 15);
   }
 
-  inputs.push(player.health / player.maxHealth); // 18
+  const hp = player.health / player.maxHealth;
+  inputs.push(hp < 0.3 ? -1 : hp * 2 - 1); // 18
 
   inputs.push(dashCooldown < 0 ? 1 : 0); // 19
 
-  inputs.push(upgradeMods.knockbackBlast > 0 && knockbackBlastCooldown < 0 ? 1 : 0);
+  //inputs.push(upgradeMods.knockbackBlast > 0 && knockbackBlastCooldown < 0 ? 1 : 0);
+  inputs.push(Math.max(0, 1 - Math.sqrt(nearestEnemy.dist) / 8));
 
   inputs.push(1); // bias node
 
@@ -181,14 +183,14 @@ export function handleOutputs({ outputArr, px, py, screenWidth, screenHeight }) 
   output.moveX = outputArr[0];
   output.moveY = outputArr[1];
 
-  output.mouseX = (screenHeight / 2) * outputArr[2] + px;
-  output.mouseY = (screenHeight / 2) * outputArr[3] + py;
+  // output.mouseX = (screenHeight / 2) * outputArr[2] + px;
+  // output.mouseY = (screenHeight / 2) * outputArr[3] + py;
 
-  output.mouseDown = outputArr[4] > 0; // shoot if more than 0, if less than 0 then don't shoot
+  output.mouseDown = outputArr[2] > 0; // shoot if more than 0, if less than 0 then don't shoot
   // in script.js thisClick and lastClick will also have to be updated
 
-  output.keys.space = outputArr[5] > 0; // dash
-  output.keys.e = outputArr[6] > 0; // knockback blast
+  output.keys.space = outputArr[3] > 0; // dash
+  output.keys.e = outputArr[4] > 0; // knockback blast
 
   return output;
 }
