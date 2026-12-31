@@ -50,6 +50,7 @@ export function mutateWeights(weights, rate = 0.1, maxAmount = 0.2) {
     for (const outputNeuron of layer) {
       let newNeuron = [];
       for (let inputNeuron of outputNeuron) {
+        inputNeuron *= 0.99;
         if (Math.random() < rate) inputNeuron = Math.max(-3, Math.min(3, inputNeuron + (Math.random() * maxAmount * 2 - maxAmount)));
         newNeuron.push(inputNeuron);
       }
@@ -64,7 +65,7 @@ export function scanMap(map, enemies, px, py) {
   const freq = 12; // 12 scans, out of 360 deg
   const anglePer = (Math.PI * 2) / freq;
   const rawScans = [];
-  const stepDist = 10;
+  const stepDist = 18;
   for (let i = 0; i < freq; i++) {
     const angle = anglePer * i;
     const ux = Math.cos(angle);
@@ -125,7 +126,8 @@ export function generateInputs({ map, enemies, player, projectiles, dashCooldown
   if (nearestEnemy.dist === Infinity) {
     inputs.push(0, 0);
   } else {
-    inputs.push(nearestEnemy.dx / 15, nearestEnemy.dy / 15);
+    const dist = Math.sqrt(nearestEnemy.dist);
+    inputs.push(nearestEnemy.dx / dist, nearestEnemy.dy / dist);
   }
 
   inputs.push(bomberIsFlashing ? 1 : 0); // 15
@@ -170,11 +172,14 @@ export function handleOutputs({ outputArr, px, py, screenWidth, screenHeight }) 
   // idx 5: dash
   // idx 6: knockback blast
   const output = { keys: {} };
-  output.keys.a = outputArr[0] < -0.3; // -0.3 to 0.3 is deadzone, -0.3 to -1 is move left
-  output.keys.d = outputArr[0] > 0.3; // same as above, but move right now
+  // output.keys.a = outputArr[0] < -0.3; // -0.3 to 0.3 is deadzone, -0.3 to -1 is move left
+  // output.keys.d = outputArr[0] > 0.3; // same as above, but move right now
 
-  output.keys.w = outputArr[1] > 0.3; // deadzone same thing
-  output.keys.s = outputArr[1] < -0.3;
+  // output.keys.w = outputArr[1] > 0.3; // deadzone same thing
+  // output.keys.s = outputArr[1] < -0.3;
+
+  output.moveX = outputArr[0];
+  output.moveY = outputArr[1];
 
   output.mouseX = (screenHeight / 2) * outputArr[2] + px;
   output.mouseY = (screenHeight / 2) * outputArr[3] + py;
