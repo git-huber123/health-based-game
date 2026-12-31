@@ -2249,7 +2249,7 @@ function loop() {
   p.health = Math.round(Math.min(p.maxHealth, p.health) * 100) / 100;
   if ((p.health < 1 || xp < 1) && laserActive) laserActive = false;
 
-  draw();
+  if (!isTrainingAi) draw();
 
   const [px, py] = worldToScreen(p.x, p.y);
   const dx = mouseX - px;
@@ -2335,12 +2335,26 @@ function loop() {
       },
     });
   }
+}
 
-  requestAnimationFrame(loop);
+const isTrainingAi = false;
+const frameCount = isTrainingAi ? 30 : 1;
+
+const runAi
+
+function frame() {
+  for (let i = 0; i < frameCount; i++) {
+    loop();
+    if (isTrainingAi) {
+      if (currentScreen === "gameTransition") switchScreen("game", false);
+    }
+  }
+  if (!isTrainingAi) requestAnimationFrame(frame);
+  if (isTrainingAi)
 }
 
 switchScreen("game");
-requestAnimationFrame(loop);
+requestAnimationFrame(frame);
 
 window.debug = {
   p,
