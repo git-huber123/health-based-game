@@ -3,7 +3,9 @@ performance.now = () => {
   return fakeTime;
 };
 
-const isTrainingAi = true;
+const isTrainingAi = confirm("Would you like to watch the AI play? If canceled, you will play the game. If confirmed, the AI will play.");
+const isShowcasing = true;
+
 let roundDataDiv;
 if (isTrainingAi) {
   roundDataDiv = document.createElement("div");
@@ -305,7 +307,7 @@ function getEnemyType() {
     type = "tank";
   } else if (randomNumber < 101) {
     type = "boss";
-    console.log("boss!");
+    //console.log("boss!");
   }
   return type;
 }
@@ -354,7 +356,7 @@ class Enemy {
           }
           enemies.push(new Enemy(this.x + xo, this.y + yo, "normal"));
           this.lastEnemySpawn = performance.now();
-          console.log("spawned");
+          //console.log("spawned");
         }
       };
     }
@@ -449,7 +451,7 @@ function setTile(x, y, tile) {
     map[y][x] = tile;
 
     cachedBfsX = -1;
-    if (!isTrainingAi) drawMinimapTile(x, y);
+    if (!isTrainingAi || isShowcasing) drawMinimapTile(x, y);
   } // to force map recalculation
 }
 
@@ -823,7 +825,7 @@ class Spawner {
     }
 
     if (this.finished && this.attackable) {
-      console.log("finished");
+      //console.log("finished");
       for (const p of projectiles) {
         if (p.hits > 0 && p.owner === "player" && checkCircleCollision({ x1: p.x, y1: p.y, r1: p.radius / tileSize, x2: this.x, y2: this.y, r2: this.radius })) {
           p.hits -= 1;
@@ -1303,7 +1305,7 @@ function handleInput() {
       } else {
         laserActive = false;
         const [px, py] = worldToScreen(p.x, p.y);
-        const offsets = [[0], [-10, 10], [-20, 0, 20]]; // angle offsets for each level
+        const offsets = [[0], [0, 20], [-20, 0, 20]]; // angle offsets for each level
         const originaldx = mouseX - px;
         const originaldy = mouseY - py;
         //const originaldist = Math.sqrt(originaldx * originaldx + originaldy * originaldy);
@@ -1421,7 +1423,7 @@ function handleInput() {
   }
 
   if (keys.e && upgradeMods.knockbackBlast > 0 && knockbackBlastCooldown <= 0) {
-    console.log("knockback");
+    //console.log("knockback");
     explosion(p.x, p.y, upgradeMods.knockbackBlast, { damaging: false });
     shockwaves.push(new Shockwave({ x: p.x, y: p.y, ttl: 50, spawned: performance.now(), color: "white", radius: 0, targetRadius: upgradeMods.knockbackBlast }));
     knockbackBlastCooldown = upgradeMods.knockbackBlastCooldown;
@@ -1709,7 +1711,7 @@ function killEnemy(i, giveXP = true, doVFX = true, canDropHealth = true) {
 }
 
 function spawnParticles(wx, wy, color, min, max) {
-  if (isTrainingAi) return;
+  if (isTrainingAi && !isShowcasing) return;
   const count = random(min, max, true);
   for (let i = 0; i < count; i++) {
     const dir = random(0, 360);
@@ -1835,7 +1837,7 @@ function updateEnemies() {
       const rdx = e.x - lx;
       const rdy = e.y - ly;
       const rd = rdx * rdx + rdy * rdy;
-      console.log(rd);
+      //console.log(rd);
       if (rd < 1.25) e.health -= 0.2;
     }
 
@@ -2153,7 +2155,7 @@ function loop() {
 
     for (const r of rooms) {
       if (p.x >= r.sx && p.x <= r.ex && p.y >= r.sy && p.y <= r.ey) {
-        if (!r.cleared) console.log("cleared");
+        //if (!r.cleared) console.log("cleared");
         r.cleared = true;
       }
     }
@@ -2273,6 +2275,7 @@ function loop() {
 
   displayHealth = Math.max(displayHealth - 0.3, p.health);
   p.health = Math.round(Math.min(p.maxHealth, p.health) * 100) / 100;
+  p.maxHealth = Math.round(p.maxHealth * 100) / 100;
   if ((p.health < 1 || xp < 1) && laserActive) laserActive = false;
 
   if (!isTrainingAi || isWatchingAiLive) draw();
@@ -2363,11 +2366,107 @@ function loop() {
   }
 }
 
-import { inputToOutput, createWeights, mutateWeights, generateInputs, handleOutputs } from "./ai.js";
+import { inputToOutput, createWeights, mutateWeights, generateInputs, handleOutputs, isUsingManualAim } from "./ai.js";
 
 const savedData = JSON.parse(localStorage.getItem("aiData"));
-let allWeights = savedData?.weights ?? [];
-const generationSize = 30;
+const savedBestAi = [
+  [
+    [
+      0.3400517521881971, 0.06969713480219565, 0.9213536603534088, 0.7926024995844251, -0.6071354127653483, 0.6322498115605537, -0.2591579302439343, -0.4184987284987767, 0.17411454533803952,
+      -0.061415834668295734, -0.09950128758968818, -0.1297283191529625, 0.987403933839766, -0.5004331556753495, 0.7519121634081258, 0.8609398484651906, 0.20826734778619227, -0.6772345232612051,
+      0.027905454792981316, 0.7508818731113988, -0.9437478602970609,
+    ],
+    [
+      -0.13753511319342093, -0.35679791297268715, -0.02413141475868263, -0.42176671941443955, 0.13199236242536355, 0.3164505758607346, -0.04064316290426056, 0.3371016608468112, 0.37302475406242697,
+      -0.43820955065127504, 0.052830909744500276, -0.3420948945998584, -0.9398433766718903, -0.26328941509436, -0.06759381330378422, 0.0713630361635083, -0.052859804776327825, -0.2901633243540648,
+      0.1576332769734006, 1.2278982539321701, -0.7500909735921948,
+    ],
+    [
+      0.3263356051864655, 0.6695832525974723, -0.37715074477993027, 0.43116085407366816, 0.3108138329099183, -0.22438139649379332, -0.7065268992962856, -0.1302350960007251, 0.047941047097582457,
+      0.6108287380297531, -0.7962842580478552, -0.13029101515706712, -1.098359571585681, -0.16354966977600863, -0.032085344570282594, 0.9474210655762016, 0.5190623432638986, 0.19410710218208524,
+      0.017819160171509207, -0.041352501911457576, -0.5739994255764415,
+    ],
+    [
+      0.34026695368463367, 0.0025517313267414154, 0.6754856788470504, -0.28802553254956303, -0.5907539087877056, -0.34636116473970646, 0.9372792518767882, -0.45423388924673286, 0.9651274769905528,
+      0.679461690168554, -0.013087302054151272, -0.1351061462239499, 0.2878196959978607, -0.418870851598905, -0.5241285433065691, -0.9812752151005565, 0.20567680935615867, -0.28390453498938645,
+      0.2916195350817816, 0.0837506528781737, 0.21596816839281832,
+    ],
+    [
+      0.5197846657861318, -0.991133970939801, -0.3439037979559214, 0.5419691383617791, 0.7063234139560296, -0.028931415628835402, -0.45701514677039623, 0.4292946213018372, -0.8506169829588629,
+      0.4093938284754401, -0.5295671225718414, 0.19697218916238166, 0.3213930769502662, -1.2630944489361546, -0.04297228299502809, -1.3243805832178515, 0.8905778340861976, 0.33173274183373225,
+      -0.09389037852160115, 0.15813418526065345, -0.5595590087156131,
+    ],
+    [
+      0.19785326090551095, -0.18015640546350686, -0.10480488381196156, 0.5362998239054013, -0.3180246075476525, -0.2392037574964824, 0.1832863921945958, -0.07773720849676752, -0.4883716238590422,
+      0.9167648636462906, -0.7997408940693378, -0.26724426164404397, 0.4770689149491612, 0.6081284471068928, -0.4678911227596593, 0.6426841476117924, -0.30207788282142617, 1.5018989674777827,
+      0.24620499590278516, 0.5890450592319033, 0.8398211102937019,
+    ],
+    [
+      0.011874564938566687, -0.3756619374500964, 0.4361187142461986, -0.3993998862206584, -0.9303147421517581, -0.2218066367111296, 0.6816622553409539, 0.18957085336556365, 0.944254194429905,
+      -0.19263624811624055, 0.3446231936357718, 0.41137926230508465, 0.15426946392443272, -0.1164016738588256, 0.5235647505511979, -0.11810140027561876, -0.09889858420041663, 0.7206180667107066,
+      0.016626296353528185, 0.19862087248830163, 0.13637682892217967,
+    ],
+    [
+      -0.02985670516967279, -0.41148474102462945, -0.3404665475935314, 0.5065609985591903, 1.2862455223260159, -0.11181350033592627, 0.7075912669961929, -0.2533053950985513, -0.539273636185665,
+      -0.2860634384962775, -1.2600147187418669, -0.10314995268783336, -0.9427933520187484, -0.07085826563650595, -0.14324456071484304, -0.19214390777332263, 0.005058386695200308, 0.2545679943270784,
+      -0.1103064468377048, 0.3681470786953208, 1.5674251704780253,
+    ],
+    [
+      -0.09996522100818789, -0.0032090201517775236, 0.09962992556282073, -0.3911901449747295, 0.5663239772367966, 0.744807915320197, 0.2635446302219192, -0.1886542319703538, 0.5173909162167644,
+      0.23746719051295156, -0.3175286840346259, -0.2645465905282008, -0.6232196283539356, 0.595783198331455, 1.1857546711524543, 0.08797405672360774, 0.017096528283210986, 0.45998660251117346,
+      0.5684582812486373, -0.46479655976104906, 0.1049210425459886,
+    ],
+    [
+      -0.1171382872379383, -0.1399568398953226, -0.1303501748630521, -0.4389945927413206, -0.04363536516242317, 0.25791248480931744, -0.09768773441408271, -0.47637466965067826, 0.05858601959543931,
+      0.5239047018238265, 0.15074259896225967, 1.1642478254658422, 1.5621629771987025, -0.3227987890918364, 0.21104204095412726, -0.25353267853037814, 0.6832817948685717, 0.05831298950943529,
+      0.08723382873891038, 0.7591598756829008, 0.2434175709564216,
+    ],
+    [
+      0.6355888349717795, -0.19395239936590997, -0.6081675882012265, -0.23060803697617224, -0.5344936232358625, 0.3080890189755165, 0.9714366677495001, 0.20920022794252024, 0.8107938168158567,
+      -0.693639350740506, -0.2942988498305, -0.2139081453166268, 0.0954658267516608, -0.08736610244618263, 0.06645717464930902, -0.17796516284588362, 0.6156620319643034, -0.38642474457895787,
+      0.11027343417933277, -0.7077765757653851, -0.3004036622259561,
+    ],
+    [
+      0.4027372304110731, 0.08831311674907497, -1.44902453857866, 0.9349644812405266, -0.022306214076798763, -0.05359596928359667, 0.13973832860832294, -0.19645607281928756, 0.3849825993792238,
+      -0.7041988188036594, -0.4122044023495095, -0.27780650391970674, -0.7155375412989905, 0.1790007958566574, 0.20206491753346567, 0.3637699855647948, 0.39709544145852627, -0.6872499155810754,
+      -0.1320438584761408, -0.34568226875769575, -1.1501113725889482,
+    ],
+    [
+      -0.507728635658384, 0.8178935396832241, 0.835121631823156, 0.3101392392791478, 0.9652087355250707, -0.15956882556197863, -0.521816004520056, 0.9506739462972005, 1.157771605970008,
+      0.2705795677879755, 0.2020345094761402, -0.8146575309159384, 0.2918495458901175, 0.04046494295233604, 0.3020420139518891, -0.5172158456596178, -0.46230818511644517, 0.221320594785036,
+      -0.09665327759350738, -0.793469540272744, 0.6818769620093642,
+    ],
+    [
+      0.7164811918794485, 0.6225179123229372, -1.1461548570480546, -0.34031540296359486, -0.46835111426122633, -0.3100720259039723, -0.1698517428774264, -0.30664265638782445, 0.5035244180149672,
+      0.7102525217966525, 0.22693161975567966, -0.5982275791666389, 0.1650136724588937, 0.6093390283469545, 0.9622871865518117, 0.13561670206471552, 0.47769399010173075, 0.3326005894851088,
+      -0.0056941499400636215, -0.6545370845929966, -0.2804253362592881,
+    ],
+  ],
+  [
+    [
+      0.5470775138152754, 0.2761220361900112, 0.10993624165379386, -1.0127838718954612, 0.09006187255182688, -0.1547957398005566, 0.14703756505377485, 0.8780055775577806, 0.4942543466610259,
+      -0.6526894123152508, 0.3063698656675375, -0.2720423379750855, -0.5180769442306425, 0.12383777464748069,
+    ],
+    [
+      0.35099546949247723, -1.098732384377962, -0.005453101083222139, -0.27382615791531023, -0.3184670652534232, 0.7921478412417975, -0.4401579909636817, 0.003674384171819173, -1.3195686545948229,
+      -0.34338072268690695, 0.28687374852180236, -0.19763878247958702, 0.20546142042020926, -0.2690330335686119,
+    ],
+    [
+      -0.9886768262241197, 0.9488313417140948, 0.18456130236642182, 0.6241781054879274, -0.7088966159248744, 1.359497399983915, 0.05183683619802399, 0.7649623749163985, -0.41834046127542573,
+      0.16479320405537778, -0.7840877335849169, 0.4094962600349105, 0.27969718790501147, 0.07626503701434302,
+    ],
+    [
+      0.45449931708849406, 0.19143431862457394, 0.5867078534557875, -0.491551777497641, 0.33390149891110377, 0.10037775796650757, 0.07104215739225092, -0.3119740049733034, 0.13083031972138723,
+      -0.47146040195917943, 0.3985429052943055, -1.183393945980463, 0.034736805921386324, 0.8171536243236528,
+    ],
+    [
+      0.6652577239150506, 0.026651133345806082, -0.05743810436905678, -0.1324706104725878, -0.5270602700378076, -0.42004644961109316, 0.2083610743781621, 0.41142435990676995, -0.26013227532298644,
+      0.07900554755476563, -0.09100366086144866, -0.4747819605043162, 0.7923809235139601, 0.36884451500142157,
+    ],
+  ],
+]; // these weights got a score of 19k through 3 maps (average of ~4.6k per map, which is pretty good)
+let allWeights = isShowcasing ? [savedData ? { weights: savedData?.bestEver?.data?.weights, score: 0 } : savedBestAi] : (savedData?.weights ?? []);
+const generationSize = isShowcasing ? 1 : 30;
 
 let bestEver = savedData?.bestEver ?? { data: { weights: null, score: 0 } };
 if (bestEver.weights) bestEver = { data: structuredClone(bestEver) };
@@ -2395,6 +2494,7 @@ let currentAiData = {
   died: false,
   tooCloseFrames: 0,
 };
+
 let currentAiNum = 0;
 let currentAiNumForRounds = 0;
 let roundCounter = 0;
@@ -2466,11 +2566,11 @@ function aiFrame() {
       if (d < nearestEnemy.dist) nearestEnemy = { dist: d, dx, dy };
     }
 
-    if (nearestEnemy.dist < 36 || true) {
+    if (!isUsingManualAim()) {
       // overriding ai mouse aiming
       [mouseX, mouseY] = worldToScreen(nearestEnemy.dx + p.x, nearestEnemy.dy + p.y);
     } else {
-      [mouseX, mouseY] = [moves.mouseX, moves.mouseY];
+      [mouseX, mouseY] = worldToScreen(p.x + moves.mouseXOffset, p.y + moves.mouseYOffset);
     }
 
     if (nearestEnemy.dist < 25) {
@@ -2509,7 +2609,7 @@ function aiFrame() {
       }
       if (!found) clickableBtns[3].clickFunction(); // the back to game button
     }
-    if (currentAiData.framesAlive > 3600 * 2) {
+    if (currentAiData.framesAlive > 3600 * 2 && !isShowcasing) {
       // 2 simulated minutes
       currentAiData.alive = false;
       break;
@@ -2548,7 +2648,7 @@ function aiFrame() {
         Math.sqrt((p.x - currentAiData.startX) ** 2 + (p.y - currentAiData.startY) ** 2) * 0.05 +
         currentAiData.visitedTiles.size * 4,
     );
-    console.log(allWeights[currentAiNum].score);
+    //console.log(allWeights[currentAiNum].score);
     if (bestEver.data.score <= allWeights[currentAiNum].score) bestEver = { data: structuredClone(allWeights[currentAiNum]) };
 
     currentAiNumForRounds += 0.334;
@@ -2572,22 +2672,24 @@ function aiFrame() {
       }
 
       console.log("Gen", currentGeneration, "Best:", Math.round(Math.max(...allWeights.map((a) => a.score))));
-      localStorage.setItem(
-        "stats",
-        JSON.stringify([...JSON.parse(localStorage.getItem("stats") ?? "[]"), { generation: currentGeneration, score: Math.round(Math.max(...allWeights.map((a) => a.score))) }]),
-      );
-      const top = allWeights.sort((a, b) => b.score - a.score).slice(0, 6);
-      allWeights = [structuredClone(top[0]), structuredClone(top[1])];
-      while (allWeights.length < generationSize - 4) {
-        allWeights.push({ weights: mutateWeights(top[random(0, 5, true)].weights) });
+      if (!isShowcasing) {
+        localStorage.setItem(
+          "stats",
+          JSON.stringify([...JSON.parse(localStorage.getItem("stats") ?? "[]"), { generation: currentGeneration, score: Math.round(Math.max(...allWeights.map((a) => a.score))) }]),
+        );
+        const top = allWeights.sort((a, b) => b.score - a.score).slice(0, 6);
+        allWeights = [structuredClone(top[0]), structuredClone(top[1])];
+        while (allWeights.length < generationSize - 4) {
+          allWeights.push({ weights: mutateWeights(top[random(0, 5, true)].weights) });
+        }
+        for (let i = 0; i < 4; i++) {
+          allWeights.push({ weights: createWeights() });
+        }
+        for (let i = 0; i < allWeights.length; i++) {
+          allWeights[i].score = 0;
+        }
+        localStorage.setItem("aiData", JSON.stringify({ generation: currentGeneration, weights: allWeights, bestEver }));
       }
-      for (let i = 0; i < 4; i++) {
-        allWeights.push({ weights: createWeights() });
-      }
-      for (let i = 0; i < allWeights.length; i++) {
-        allWeights[i].score = 0;
-      }
-      localStorage.setItem("aiData", JSON.stringify({ generation: currentGeneration, weights: allWeights, bestEver }));
     }
 
     p.health = 100;
@@ -2617,6 +2719,8 @@ function aiFrame() {
     }
     cachedBfsX = -1;
     enemies.length = 0;
+
+    drawMinimap();
 
     for (const e of currentGenEnemiesVals) {
       enemies.push(new Enemy(e.x, e.y, e.type));

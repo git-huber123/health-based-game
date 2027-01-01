@@ -1,4 +1,5 @@
-const defaultNeuronMap = [21, 14, 5];
+const manualAim = false;
+const defaultNeuronMap = [21, 14, manualAim ? 7 : 5];
 
 export function inputToOutput(inputs = [], weights = [], neuronMap = defaultNeuronMap) {
   // inputs are the input numbers, weights are the things that I'll tweak, and neuronMap just holds how many inputs, middle nodes, and outputs there are
@@ -101,6 +102,10 @@ export function scanMap(map, enemies, px, py) {
   return rawScans;
 }
 
+export function isUsingManualAim() {
+  return manualAim;
+}
+
 export function generateInputs({ map, enemies, player, projectiles, dashCooldown, upgradeMods, knockbackBlastCooldown }) {
   // slots 1 - 12: scanning the map
   // slot 13 & 14: closest enemy
@@ -168,11 +173,9 @@ export function generateInputs({ map, enemies, player, projectiles, dashCooldown
 export function handleOutputs({ outputArr, px, py, screenWidth, screenHeight }) {
   // idx 0: move x
   // idx 1: move y
-  // idx 2: aim x
-  // idx 3: aim y
-  // idx 4: shoot (mouseDown)
-  // idx 5: dash
-  // idx 6: knockback blast
+  // idx 2: shoot (mouseDown)
+  // idx 3: dash
+  // idx 4: knockback blast
   const output = { keys: {} };
   // output.keys.a = outputArr[0] < -0.3; // -0.3 to 0.3 is deadzone, -0.3 to -1 is move left
   // output.keys.d = outputArr[0] > 0.3; // same as above, but move right now
@@ -191,6 +194,11 @@ export function handleOutputs({ outputArr, px, py, screenWidth, screenHeight }) 
 
   output.keys.space = outputArr[3] > 0; // dash
   output.keys.e = outputArr[4] > 0; // knockback blast
+
+  if (manualAim) {
+    output.mouseXOffset = outputArr[5] * 10;
+    output.mouseYOffset = outputArr[6] * 10;
+  }
 
   return output;
 }
