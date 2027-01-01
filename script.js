@@ -4,6 +4,13 @@ performance.now = () => {
 };
 
 const isTrainingAi = true;
+let roundDataDiv;
+if (isTrainingAi) {
+  roundDataDiv = document.createElement("div");
+  roundDataDiv.style.color = "white";
+  roundDataDiv.id = "roundDataDiv";
+  document.body.appendChild(roundDataDiv);
+}
 let isWatchingAiLive = true;
 let frameCount = isTrainingAi && !isWatchingAiLive ? 30 : 1;
 
@@ -158,7 +165,7 @@ const ctx = canvas.getContext("2d");
 const rowCount = 100;
 const colCount = 100;
 
-const res = 5; // default resolution is 1, performance-friendly is 0.75, potato mode is 0.5, 2 and 3 are like ultra-clean
+const res = 5; // default resolution is 1, performance-friendly is 0.75, potato mode is 0.5, 2 and 3 are like ultra-clean.
 canvas.width = 1280 * res;
 canvas.height = 720 * res;
 const tileSize = 40 * res;
@@ -1090,8 +1097,9 @@ function getBfsMap() {
     { x: -1, y: 1, d: root2 },
     { x: -1, y: -1, d: root2 },
   ];
-  while (edgeTiles.length > 0) {
-    const tile = edgeTiles.shift();
+  let pointer = 0; // a trick that's faster than .shift(), from gemini
+  while (pointer < edgeTiles.length) {
+    const tile = edgeTiles[pointer++];
 
     for (const { x, y, d } of dirs) {
       const tx = tile.x + x;
@@ -2388,6 +2396,8 @@ let currentAiData = {
   tooCloseFrames: 0,
 };
 let currentAiNum = 0;
+let currentAiNumForRounds = 0;
+let roundCounter = 0;
 let currentGeneration = savedData?.generation ?? 0;
 
 let currentGenMap = structuredClone(map);
@@ -2399,10 +2409,38 @@ for (const e of enemies) {
 
 let currentGenRooms = structuredClone(rooms);
 
+function regenerateMap() {
+  createMapRect(0, 0, rowCount - 1, colCount - 1, "border");
+  createMapRect(1, 1, rowCount - 2, colCount - 2, "wall");
+  rooms.length = 0;
+  createRooms(random(10, 14));
+  currentGenMap = structuredClone(map);
+  currentGenRooms = structuredClone(rooms);
+  [p.x, p.y] = [rooms[0].mx, rooms[0].my];
+
+  const eCount = random(50, 75);
+  enemies.length = 0;
+  for (let i = 0; i < eCount; i++) {
+    spawnEnemy(6, {});
+  }
+  currentGenEnemiesVals = [];
+
+  for (const e of enemies) {
+    currentGenEnemiesVals.push({ x: e.x, y: e.y, type: e.type });
+  }
+}
+
+let currentRounds = [];
+
+for (let i = 0; i < 3; i++) {
+  regenerateMap();
+  currentRounds.push({ map: currentGenMap, enemyVals: currentGenEnemiesVals, rooms: currentGenRooms });
+}
+
 function aiFrame() {
   if (isTrainingAi) frameCount = !isWatchingAiLive ? 30 : 1;
   const startRealTime = Date.now();
-  while (currentAiData.alive && (isWatchingAiLive || Date.now() - startRealTime < 12)) {
+  while (currentAiData.alive && (isWatchingAiLive || Date.now() - startRealTime < 40)) {
     let startingHealth = p.health;
     let startingMaxHealth = p.maxHealth;
     const inputData = generateInputs({ map, enemies, player: p, projectiles, dashCooldown, upgradeMods, knockbackBlastCooldown });
@@ -2435,8 +2473,8 @@ function aiFrame() {
       [mouseX, mouseY] = [moves.mouseX, moves.mouseY];
     }
 
-    if (nearestEnemy.dist < 16) {
-      // 4 tiles
+    if (nearestEnemy.dist < 25) {
+      // 5 tiles
       currentAiData.tooCloseFrames += 1;
     }
 
@@ -2471,8 +2509,8 @@ function aiFrame() {
       }
       if (!found) clickableBtns[3].clickFunction(); // the back to game button
     }
-    if (currentAiData.framesAlive > 3600 * 5) {
-      // 5 simulated minutes
+    if (currentAiData.framesAlive > 3600 * 2) {
+      // 2 simulated minutes
       currentAiData.alive = false;
       break;
     }
@@ -2490,53 +2528,47 @@ function aiFrame() {
     if (isWatchingAiLive || frameCount === 1) break;
   }
 
-  if (!isWatchingAiLive) rect(0, 0, canvas.width, canvas.height, "black");
-  text("Gen: " + currentGeneration + " | Num: " + currentAiNum, canvas.width / 2, canvas.height * 0.2, canvas.height * 0.1, { color: "white", maxWidth: canvas.width / 4, center: true });
+  roundDataDiv.textContent = "Gen: " + currentGeneration + " | Num: " + currentAiNum + " | Round: " + roundCounter;
 
   if (currentAiData.alive) {
   } else {
-    allWeights[currentAiNum].score = Math.max(
+    allWeights[currentAiNum].score += Math.max(
       0,
       currentAiData.damage * 4 -
-        currentAiData.tooCloseFrames * 0.15 -
-        currentAiData.damageTaken * 3.5 +
+        currentAiData.tooCloseFrames * 0.3 -
+        currentAiData.damageTaken * 6.5 +
         currentAiData.combatFrames * 0.4 +
         currentAiData.framesAlive * 0.035 +
+        p.health * 2 +
         rooms.filter((r) => r.cleared).length * 150 -
         (currentAiData.diedFromStandingStill ? 500 : 0) +
-        // -(currentAiData.died ? 300 : 0) +
+        -(currentAiData.died ? 300 : 0) +
         xp * 15 +
         (level - 1) * 200 +
         Math.sqrt((p.x - currentAiData.startX) ** 2 + (p.y - currentAiData.startY) ** 2) * 0.05 +
         currentAiData.visitedTiles.size * 4,
     );
+    console.log(allWeights[currentAiNum].score);
     if (bestEver.data.score <= allWeights[currentAiNum].score) bestEver = { data: structuredClone(allWeights[currentAiNum]) };
 
-    currentAiNum += 1;
+    currentAiNumForRounds += 0.334;
+    roundCounter = (roundCounter + 1) % 3;
+    currentAiNum = Math.floor(currentAiNumForRounds);
     if (currentAiNum >= generationSize) {
       currentAiNum = 0;
+      currentAiNumForRounds = 0;
       currentGeneration += 1;
+      roundCounter = 0;
 
       // for (const vals of currentGenEnemiesVals) {
       //   currentGenEnemies.push(new Enemy(vals.x, vals.y, vals.type));
       // }
 
-      createMapRect(0, 0, rowCount - 1, colCount - 1, "border");
-      createMapRect(1, 1, rowCount - 2, colCount - 2, "wall");
-      rooms.length = 0;
-      createRooms(random(10, 14));
-      currentGenMap = structuredClone(map);
-      currentGenRooms = structuredClone(rooms);
+      currentRounds = [{ map: currentGenMap, enemyVals: currentGenEnemiesVals, rooms: currentGenRooms }];
 
-      const eCount = random(50, 75);
-      enemies.length = 0;
-      for (let i = 0; i < eCount; i++) {
-        spawnEnemy(6, {});
-      }
-      currentGenEnemiesVals = [];
-
-      for (const e of enemies) {
-        currentGenEnemiesVals.push({ x: e.x, y: e.y, type: e.type });
+      for (let i = 0; i < 2; i++) {
+        regenerateMap();
+        currentRounds.push({ map: currentGenMap, enemyVals: currentGenEnemiesVals, rooms: currentGenRooms });
       }
 
       console.log("Gen", currentGeneration, "Best:", Math.round(Math.max(...allWeights.map((a) => a.score))));
@@ -2563,6 +2595,10 @@ function aiFrame() {
     xp = 0;
     level = 1;
     xpReq = 25;
+    const currentRound = currentRounds[roundCounter];
+    currentGenMap = structuredClone(currentRound.map);
+    currentGenEnemiesVals = structuredClone(currentRound.enemyVals);
+    currentGenRooms = structuredClone(currentRound.rooms);
     for (let i = 0; i < levelUpOptions.length; i++) {
       levelUpOptions[i].level = 0;
     }

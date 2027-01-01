@@ -43,7 +43,7 @@ export function createWeights(nmap = defaultNeuronMap) {
   return weights;
 }
 
-export function mutateWeights(weights, rate = 0.1, maxAmount = 0.2) {
+export function mutateWeights(weights, rate = 0.15, maxAmount = 0.35) {
   let mutated = [];
   for (const layer of weights) {
     let newLayer = [];
@@ -154,7 +154,7 @@ export function generateInputs({ map, enemies, player, projectiles, dashCooldown
   inputs.push(dashCooldown < 0 ? 1 : 0); // 19
 
   //inputs.push(upgradeMods.knockbackBlast > 0 && knockbackBlastCooldown < 0 ? 1 : 0);
-  inputs.push(Math.max(0, 1 - Math.sqrt(nearestEnemy.dist) / 8));
+  inputs.push(nearestEnemy.dist < 25 ? 1 : 0); // 25 is 5 tiles
 
   inputs.push(1); // bias node
 
